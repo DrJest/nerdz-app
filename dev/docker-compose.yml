@@ -44,7 +44,8 @@ services:
     restart: unless-stopped
 
   site:
-    image: nerdzeu/docker-php:1.2.1
+    # the PHP image of the website's own CI (tools/Dockerfile): the PHP version the site requires
+    build: ${NERDZ_SITE_SRC:-../../php/websites/nerdz.eu}/tools
     network_mode: host
     user: "${UID:-1000}:${GID:-1000}"
     depends_on:
