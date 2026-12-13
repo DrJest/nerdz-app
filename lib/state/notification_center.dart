@@ -1,0 +1,468 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:workmanager/workmanager.dart';
+
+import '../api/client.dart';
+import '../api/models.dart';
+import '../bbcode/bbcode.dart';
+import '../config.dart';
+
+/// A real time event received from /stream/me/notifications.
+class LiveEvent {
+  final Map<String, dynamic> data;
+  LiveEvent(this.data);
+
+  String get type => '${data['type'] ?? ''}';
+  String get username => '${data['username'] ?? ''}';
+  String get project => '${data['project'] ?? ''}';
+  String get profile => '${data['profile'] ?? ''}';
+  int get pid => int.tryParse('${data['pid'] ?? ''}') ?? 0;
+  String get message => '${data['message'] ?? ''}';
+
+  /// Title and body of the notification shown to the user.
+  (String, String) describe() {
+    switch (type) {
+      case 'pm':
+        return (username, plainText(message, max: 200));
+      case 'user_comment':
+        return ('$username commented', plainText(message, max: 200));
+      case 'project_comment':
+        return ('$username commented in $project', plainText(message, max: 200));
+      case 'user_post':
+        return ('New post', '$username wrote on your profile');
+      case 'project_post':
+        return ('New post in $project', '$username wrote in $project');
+      case 'follower':
+        return ('New follower', '$username is following you');
+      case 'project_follower':
+        return ('New follower', '$username is following $project');
+      case 'project_member':
+        return (project, 'You are now a member of $project');
+      case 'project_owner':
+        return (project, 'You are now the owner of $project');
+      case 'user_mention' || 'project_mention':
+        return ('New mention', '$username mentioned you');
+    }
+    return ('NERDZ', 'You have a new notification');
+  }
+}
+
+/// Where a notification leads.
+sealed class NotificationTarget {
+  const NotificationTarget();
+
+  static NotificationTarget? fromData(Map<String, dynamic> d) {
+    final e = LiveEvent(d);
+    switch (e.type) {
+      case 'pm':
+        return ConversationTarget(e.username);
+      case 'user_comment' || 'user_post' || 'user_mention':
+        return PostTarget(BoardType.user, e.profile, e.pid);
+      case 'project_comment' || 'project_post' || 'project_mention':
+        return PostTarget(BoardType.project, e.project, e.pid);
+      case 'follower':
+        return UserTarget(e.username);
+      case 'project_follower' || 'project_member' || 'project_owner':
+        return ProjectTarget(e.project);
+      case 'notifications':
+        return const NotificationsTarget();
+    }
+    return null;
+  }
+}
+
+class ConversationTarget extends NotificationTarget {
+  final String username;
+  const ConversationTarget(this.username);
+}
+
+class PostTarget extends NotificationTarget {
+  final BoardType type;
+  final String board;
+  final int pid;
+  const PostTarget(this.type, this.board, this.pid);
+}
+
+class UserTarget extends NotificationTarget {
+  final String username;
+  const UserTarget(this.username);
+}
+
+class ProjectTarget extends NotificationTarget {
+  final String name;
+  const ProjectTarget(this.name);
+}
+
+class NotificationsTarget extends NotificationTarget {
+  const NotificationsTarget();
+}
+
+const _channelId = 'nerdz';
+const _backgroundTask = 'eu.nerdz.app.check';
+const _lastSeenKey = 'notifications_last_seen';
+
+final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
+
+bool get _mobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+Future<void> _initLocal(void Function(NotificationResponse)? onTap) async {
+  const settings = InitializationSettings(
+    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
+    linux: LinuxInitializationSettings(defaultActionName: 'Open'),
+  );
+  await _local.initialize(settings: settings, onDidReceiveNotificationResponse: onTap);
+}
+
+Future<void> _show(int id, String title, String body, Map<String, dynamic> payload) async {
+  const details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      _channelId,
+      'NERDZ',
+      channelDescription: 'Messages, comments, mentions and followers',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+    iOS: DarwinNotificationDetails(),
+    linux: LinuxNotificationDetails(),
+  );
+  try {
+    await _local.show(id: id, title: title, body: body, notificationDetails: details, payload: jsonEncode(payload));
+  } catch (e) {
+    // e.g. no notification server, or rate limited by it: the in-app badges still update
+    debugPrint('notification not shown: $e');
+  }
+}
+
+/// Runs in a background isolate (Android WorkManager, iOS background fetch): checks the
+/// unread notifications and shows the new ones. Used when push notifications are not configured.
+@pragma('vm:entry-point')
+void backgroundDispatcher() {
+  Workmanager().executeTask((task, input) async {
+    WidgetsFlutterBinding.ensureInitialized();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool('notifications') ?? true)) return true;
+      final api = NerdzApi();
+      if (!await api.restore()) return true;
+      await _initLocal(null);
+      await NotificationCenter.showNewSince(api, prefs);
+    } catch (_) {
+      // retried at the next run
+    }
+    return true;
+  });
+}
+
+/// Counters, real time events and system notifications.
+class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
+  final NerdzApi api;
+  Counts counts = const Counts(0, 0);
+  final _events = StreamController<LiveEvent>.broadcast();
+  final _taps = StreamController<NotificationTarget>.broadcast();
+  WebSocketChannel? _ws;
+  StreamSubscription? _wsSub;
+  Timer? _reconnect;
+  Timer? _poll;
+  int _attempt = 0;
+  bool _running = false;
+  bool _connecting = false;
+  bool _foreground = true;
+  bool enabled = true;
+  String? _pushToken;
+  int _nextId = 1;
+
+  /// Set by the UI: the conversation on screen does not need a notification.
+  String? openConversation;
+
+  /// Set by the UI: the post on screen, as "board.pid" for users and "board:pid" for
+  /// projects (lower case). Its comments are shown live, without a notification.
+  String? openPost;
+
+  static String postKey(bool project, String board, int pid) =>
+      '${board.toLowerCase()}${project ? ':' : '.'}$pid';
+
+  NotificationCenter(this.api);
+
+  Stream<LiveEvent> get events => _events.stream;
+
+  /// Notifications tapped by the user, to open the right page.
+  Stream<NotificationTarget> get taps => _taps.stream;
+
+  bool get connected => _ws != null;
+
+  static Future<void> initialize() async {
+    if (_mobile) {
+      await Workmanager().initialize(backgroundDispatcher);
+    }
+  }
+
+  Future<void> start({required bool enabled}) async {
+    if (_running) return;
+    _running = true;
+    this.enabled = enabled;
+    WidgetsBinding.instance.addObserver(this);
+    await _initLocal((r) => _onTap(r.payload));
+    if (_mobile) {
+      final launch = await _local.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) {
+        Future.delayed(const Duration(milliseconds: 600), () => _onTap(launch!.notificationResponse?.payload));
+      }
+    }
+    await refresh();
+    _connect();
+    // a safety net if the websocket is down
+    _poll = Timer.periodic(const Duration(minutes: 2), (_) => refresh());
+    if (enabled) await _enableSystemNotifications();
+  }
+
+  Future<void> stop() async {
+    _running = false;
+    WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
+    _reconnect?.cancel();
+    await _wsSub?.cancel();
+    await _ws?.sink.close();
+    _ws = null;
+    if (_mobile) await Workmanager().cancelAll();
+    final token = _pushToken;
+    if (token != null) {
+      try {
+        await api.unregisterDevice(token);
+      } catch (_) {}
+      _pushToken = null;
+    }
+    counts = const Counts(0, 0);
+    notifyListeners();
+  }
+
+  Future<void> setEnabled(bool value) async {
+    enabled = value;
+    if (value) {
+      await _enableSystemNotifications();
+    } else {
+      if (_mobile) await Workmanager().cancelAll();
+      if (_pushToken != null) {
+        try {
+          await api.unregisterDevice(_pushToken!);
+        } catch (_) {}
+        _pushToken = null;
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> _enableSystemNotifications() async {
+    if (Platform.isAndroid) {
+      await _local
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+    } else if (Platform.isIOS) {
+      await _local
+          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
+          ?.requestPermissions(alert: true, badge: true, sound: true);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getDouble(_lastSeenKey) == null) {
+      await prefs.setDouble(_lastSeenKey, DateTime.now().millisecondsSinceEpoch / 1000);
+    }
+    if (Config.pushEnabled && _mobile) {
+      await _startPush();
+    } else if (_mobile) {
+      await Workmanager().registerPeriodicTask(
+        _backgroundTask,
+        _backgroundTask,
+        frequency: const Duration(minutes: 15),
+        constraints: Constraints(networkType: NetworkType.connected),
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+      );
+    }
+  }
+
+  Future<void> _startPush() async {
+    try {
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: const FirebaseOptions(
+            apiKey: Config.fcmApiKey,
+            appId: Config.fcmAppId,
+            messagingSenderId: Config.fcmSenderId,
+            projectId: Config.fcmProjectId,
+          ),
+        );
+      }
+      final messaging = FirebaseMessaging.instance;
+      await messaging.requestPermission();
+      // The API sends to registration tokens (the "token" target of FCM HTTP v1): keep
+      // getToken until the server supports the installation ids of register()/onRegistered.
+      // ignore: deprecated_member_use
+      final token = await messaging.getToken();
+      if (token != null) {
+        _pushToken = token;
+        await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
+      }
+      // ignore: deprecated_member_use
+      messaging.onTokenRefresh.listen((t) async {
+        _pushToken = t;
+        await api.registerDevice(t, Platform.isIOS ? 'ios' : 'android');
+      });
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => _openData(m.data));
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) Future.delayed(const Duration(milliseconds: 600), () => _openData(initial.data));
+    } catch (e) {
+      debugPrint('push notifications unavailable: $e');
+    }
+  }
+
+  void _onTap(String? payload) {
+    if (payload == null) return;
+    try {
+      _openData(jsonDecode(payload) as Map<String, dynamic>);
+    } catch (_) {}
+  }
+
+  void _openData(Map<String, dynamic> data) {
+    final target = NotificationTarget.fromData(data);
+    if (target != null) _taps.add(target);
+  }
+
+  Future<void> refresh() async {
+    try {
+      counts = await api.counts();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void setCounts(Counts c) {
+    counts = c;
+    notifyListeners();
+  }
+
+  /// Opens the live stream: only one connection at a time.
+  void _connect() async {
+    if (!_running || _connecting || _ws != null) return;
+    _connecting = true;
+    _reconnect?.cancel();
+    try {
+      final uri = await api.streamUri();
+      final ws = WebSocketChannel.connect(uri);
+      await ws.ready;
+      if (!_running) {
+        await ws.sink.close();
+        return;
+      }
+      _ws = ws;
+      _attempt = 0;
+      notifyListeners();
+      _wsSub = ws.stream.listen(_onMessage, onDone: _scheduleReconnect, onError: (_) => _scheduleReconnect());
+      // events lost while disconnected
+      refresh();
+    } catch (_) {
+      _connecting = false;
+      _scheduleReconnect();
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  void _scheduleReconnect() {
+    _ws = null;
+    notifyListeners();
+    if (!_running) return;
+    _reconnect?.cancel();
+    final seconds = min(60, pow(2, _attempt++).toInt());
+    _reconnect = Timer(Duration(seconds: seconds), _connect);
+  }
+
+  void _onMessage(dynamic raw) {
+    try {
+      final json = jsonDecode('$raw') as Map<String, dynamic>;
+      final data = json['data'] as Map<String, dynamic>;
+      final event = LiveEvent(data);
+      if (event.type == 'ping') return;
+      _events.add(event);
+      refresh();
+      _remember(event);
+      if (!enabled) return;
+      if (event.type == 'pm' && _foreground && openConversation?.toLowerCase() == event.username.toLowerCase()) return;
+      if (_foreground && openPost != null && event.pid != 0) {
+        final project = event.project.isNotEmpty;
+        if (postKey(project, project ? event.project : event.profile, event.pid) == openPost) return;
+      }
+      // with push notifications the system shows them when the app is in background
+      if (!_foreground && Config.pushEnabled && _pushToken != null) return;
+      final (title, body) = event.describe();
+      _show(_nextId++, title, body, data);
+    } catch (_) {}
+  }
+
+  /// Events seen live are not shown again by the background check.
+  Future<void> _remember(LiveEvent e) async {
+    final prefs = await SharedPreferences.getInstance();
+    final ts = double.tryParse('${e.data['timestamp'] ?? ''}');
+    if (ts != null && ts > (prefs.getDouble(_lastSeenKey) ?? 0)) await prefs.setDouble(_lastSeenKey, ts);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      refresh();
+      if (_ws == null) {
+        _attempt = 0;
+        _connect();
+      }
+    }
+  }
+
+  /// Shows the unread notifications and messages newer than the last one seen.
+  static Future<void> showNewSince(NerdzApi api, SharedPreferences prefs) async {
+    final lastSeen = prefs.getDouble(_lastSeenKey) ?? 0;
+    var newest = lastSeen;
+    final items = await api.notifications(unreadOnly: true, n: 20);
+    var id = 1000;
+    for (final n in items.reversed) {
+      final ts = n.time.millisecondsSinceEpoch / 1000;
+      if (ts <= lastSeen) continue;
+      newest = max(newest, ts);
+      final data = <String, dynamic>{
+        'type': n.type,
+        'username': n.fromName,
+        if (n.boardType == BoardType.project) 'project': n.boardName else 'profile': n.boardName,
+        if (n.pid != 0) 'pid': '${n.pid}',
+      };
+      final (title, body) = LiveEvent(data).describe();
+      await _show(id++, title, n.count > 1 ? '$body (+${n.count - 1})' : body, data);
+    }
+    final conversations = await api.conversations();
+    final me = await api.me();
+    for (final c in conversations) {
+      final ts = c.time.millisecondsSinceEpoch / 1000;
+      if (!c.unread(me.info.id) || ts <= lastSeen) continue;
+      newest = max(newest, ts);
+      final data = {'type': 'pm', 'username': c.other(me.info.id).username, 'message': c.lastMessage};
+      final (title, body) = LiveEvent(data).describe();
+      await _show(id++, title, body, data);
+    }
+    await prefs.setDouble(_lastSeenKey, newest);
+  }
+
+  @override
+  void dispose() {
+    stop();
+    _events.close();
+    _taps.close();
+    super.dispose();
+  }
+}
+

@@ -1,0 +1,85 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../api/client.dart';
+import '../api/models.dart';
+import '../nav.dart';
+import '../widgets/post_list.dart';
+import 'composer_page.dart';
+
+enum FeedFilter { all, following, italian, english }
+
+/// The home: the latest posts from users and projects.
+class FeedPage extends StatefulWidget {
+  final PostListController? controller;
+  final Widget? leading;
+  const FeedPage({super.key, this.controller, this.leading});
+
+  @override
+  State<FeedPage> createState() => _FeedPageState();
+}
+
+class _FeedPageState extends State<FeedPage> {
+  FeedFilter _filter = FeedFilter.all;
+  late final PostListController _list = widget.controller ?? PostListController();
+
+  Future<List<Post>> Function(Post?) _loader(NerdzApi api) => (older) => switch (_filter) {
+        FeedFilter.all => api.home(older: older),
+        FeedFilter.following => api.home(older: older, following: true),
+        FeedFilter.italian => api.home(older: older, lang: 'it'),
+        FeedFilter.english => api.home(older: older, lang: 'en'),
+      };
+
+  Future<void> _write() async {
+    final post = await push<Post>(context, const ComposerPage.newPost());
+    if (post != null) _list.prepend(post);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = context.read<NerdzApi>();
+    const labels = {
+      FeedFilter.all: 'Everything',
+      FeedFilter.following: 'Following',
+      FeedFilter.italian: 'Italiano',
+      FeedFilter.english: 'English',
+    };
+    return Scaffold(
+      appBar: AppBar(
+        leading: widget.leading,
+        title: GestureDetector(
+          onTap: _list.scrollToTop,
+          child: const Text('NERDZ', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1)),
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: SizedBox(
+            height: 48,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              children: [
+                for (final f in FeedFilter.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(labels[f]!),
+                      selected: _filter == f,
+                      onSelected: (_) => setState(() => _filter = f),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      floatingActionButton: FloatingActionButton(heroTag: 'feed-write', tooltip: 'New post', onPressed: _write, child: const Icon(Icons.edit)),
+      body: PostList(
+        key: ValueKey(_filter),
+        controller: _list,
+        emptyMessage: _filter == FeedFilter.following ? 'Follow someone to see their posts here' : 'No posts',
+        loader: olderLoader(_loader(api)),
+      ),
+    );
+  }
+}

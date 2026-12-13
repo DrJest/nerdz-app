@@ -1,0 +1,109 @@
+# NERDZ app
+
+The NERDZ app for Android and iOS, written in Flutter. It also runs on the Linux desktop, which is handy for development.
+
+Users log in with their NERDZ account through OAuth2: the app opens the NERDZ authorization page, where the user logs in and authorizes the app, so the app never sees the password.
+
+## Features
+
+The app covers everything the Minimal template (`tpl/1`) of the website offers.
+
+- **Home feed**: everything, following, or by language (Italiano, English); infinite scroll and pull to refresh.
+- **Posts**
+  - Full BBCode rendering: bold, italic, underline, strike, links, images, videos, code with syntax highlighting and a copy button, quotes, spoilers, lists, alignment, `[user]`, `[project]`, `#hashtags`; long posts collapse.
+  - Vote, bookmark, share, copy the link, open it in the browser.
+  - Lurk, lock notifications (author), edit, delete.
+  - Write on your profile, on someone else's profile, or in a project.
+  - A BBCode editor with a toolbar and a preview.
+- **Comments**
+  - Live: new comments appear while the post is open.
+  - Vote, quote, edit, delete, load older comments.
+- **Profiles**
+  - Biography, quotes, interests, contacts, birthday, online status.
+  - Follow, private message, whitelist, blacklist.
+  - Followers, following and friends lists.
+- **Projects**: description, goal, website, members, followers, follow; post in the project when allowed.
+- **Search**: users, projects, posts and `#tags`.
+- **Notifications**
+  - Comments, posts on your profile or in your projects, mentions, followers, project followers, membership and ownership.
+  - Grouped per post, mark all read; tapping one opens what it is about.
+- **Private messages**: conversations, unread markers, live chat, new conversation, delete a message or a conversation.
+- **Bookmarks**, followed projects, settings (theme, notifications, account), log out.
+- **Badges** for unread notifications and messages.
+
+## Notifications
+
+There are three channels, from fastest to the fallback:
+
+1. **Websocket** (`/v1/stream/me/notifications`) while the app is open.
+   - Badges, lists and open pages update live.
+   - A system notification is shown, except for the conversation or post already on screen.
+2. **Push notifications (FCM)** when the app is in background or closed.
+   - The API sends them when a service account is configured (`FCMServiceAccountFile` in the API configuration).
+   - The app registers its token at `POST /v1/me/devices`.
+3. **Periodic check** when push is not configured.
+   - Every 15 minutes, WorkManager on Android and BGTaskScheduler on iOS fetch the unread notifications and show the new ones.
+
+To enable push:
+1. Create a Firebase project with the Android app `eu.nerdz.app` and the iOS app `eu.nerdz.app`.
+2. Build with `--dart-define=FCM_API_KEY=… FCM_APP_ID=… FCM_SENDER_ID=… FCM_PROJECT_ID=…`.
+3. Give the API the service account JSON.
+4. iOS also needs an APNs key uploaded to Firebase and the Push Notifications capability.
+
+## Development
+
+Needs Flutter 3.50 or newer. The `dev/` folder holds a complete NERDZ stack in Docker:
+
+- **postgres** on 56432: the schema, the API migrations and test data. The test users include `tester`/`tester123` and `ada`/`adaada123`.
+- **api** on 57536.
+- **site** (the PHP website) on 58090.
+
+It uses the sources of the API and of the website, by default `../../api` and `../../php/websites/nerdz.eu`. Set `NERDZ_API_SRC` and `NERDZ_SITE_SRC` to use other checkouts, for example ones of the branches listed under Production. The website checkout needs its Composer dependencies in `class/vendor`.
+
+```sh
+# the names must resolve to 127.0.0.1
+echo '127.0.0.1 local.nerdz.eu www.local.nerdz.eu api.local.nerdz.eu static.local.nerdz.eu' | sudo tee -a /etc/hosts
+
+cd dev
+GID=$(id -g) docker compose up -d --build
+cd ..
+
+flutter run --dart-define-from-file=dev/app-dev.json
+```
+
+The seed registers the app as OAuth2 client 1. It is a public client: an empty secret, with PKCE required, and the `base:read,write` scope. Its redirect URI is `eu.nerdz.app://oauth2redirect`.
+
+On the Linux desktop the OAuth redirect to a custom scheme cannot reach the app. To start already logged in, pass a token obtained from the API: `--dart-define=NERDZ_DEV_ACCESS_TOKEN=… --dart-define=NERDZ_DEV_REFRESH_TOKEN=…`.
+
+From the Android emulator the host is `10.0.2.2`. Debug builds allow plain HTTP to it and to `*.local.nerdz.eu`.
+
+```sh
+flutter analyze
+flutter test
+```
+
+## Production
+
+1. Deploy the API and website changes this app needs:
+   - the API branch `mobile-app`, with its migration `db/migrations/001_mobile_app.sql`;
+   - the website branch `mobile-app-oauth`.
+2. Register the app as an OAuth2 client with every scope and no secret:
+   ```sql
+   INSERT INTO oauth2_clients(name, description, scope, secret, redirect_uri, user_id)
+   VALUES ('NERDZ App', 'The official NERDZ app for Android and iOS', 'base:read,write', '',
+           'eu.nerdz.app://oauth2redirect', <owner id>);
+   ```
+3. Build with `--dart-define=NERDZ_CLIENT_ID=<its id>`. The API and website URLs default to `https://api.nerdz.eu` and `https://www.nerdz.eu`.
+4. Sign the Android release with your own key. `android/app/build.gradle.kts` still uses the debug key.
+
+## Code
+
+| Path | Contents |
+| --- | --- |
+| `lib/config.dart` | build-time configuration (`--dart-define`) |
+| `lib/api/` | OAuth2 + PKCE (`auth.dart`), the REST client with token refresh (`client.dart`), models |
+| `lib/bbcode/` | BBCode parser |
+| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`) |
+| `lib/widgets/` | message renderer, post card, post list, BBCode editor, avatar |
+| `lib/ui/` | the pages |
+| `dev/` | the local NERDZ stack |

@@ -1,0 +1,135 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../bbcode/bbcode.dart';
+import 'message_view.dart';
+
+/// A text field with a BBCode toolbar and a preview.
+class BBCodeEditor extends StatefulWidget {
+  final TextEditingController controller;
+  final String hint;
+  final bool autofocus;
+  final int minLines;
+  final FocusNode? focusNode;
+
+  const BBCodeEditor({
+    super.key,
+    required this.controller,
+    this.hint = 'Write something…',
+    this.autofocus = false,
+    this.minLines = 6,
+    this.focusNode,
+  });
+
+  @override
+  State<BBCodeEditor> createState() => _BBCodeEditorState();
+}
+
+class _BBCodeEditorState extends State<BBCodeEditor> {
+  bool _preview = false;
+
+  TextEditingController get c => widget.controller;
+
+  /// Wraps the selection in [open]…[close] (or inserts them around the cursor).
+  void _wrap(String open, String close) {
+    final sel = c.selection;
+    final text = c.text;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final selected = text.substring(start, end);
+    c.value = TextEditingValue(
+      text: text.replaceRange(start, end, '$open$selected$close'),
+      selection: selected.isEmpty
+          ? TextSelection.collapsed(offset: start + open.length)
+          : TextSelection(baseOffset: start + open.length, extentOffset: start + open.length + selected.length),
+    );
+    setState(() {});
+  }
+
+  Future<void> _ask(String title, String hint, void Function(String) done) async {
+    final input = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: input,
+          autofocus: true,
+          decoration: InputDecoration(hintText: hint),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, input.text), child: const Text('Insert')),
+        ],
+      ),
+    );
+    if (value != null && value.trim().isNotEmpty) done(value.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tools = <(IconData, String, VoidCallback)>[
+      (Icons.format_bold, 'Bold', () => _wrap('[b]', '[/b]')),
+      (Icons.format_italic, 'Italic', () => _wrap('[i]', '[/i]')),
+      (Icons.format_underline, 'Underline', () => _wrap('[u]', '[/u]')),
+      (Icons.format_strikethrough, 'Strikethrough', () => _wrap('[del]', '[/del]')),
+      (Icons.link, 'Link', () => _ask('Link', 'https://…', (v) => _wrap('[url=$v]', '[/url]'))),
+      (Icons.image_outlined, 'Image', () => _ask('Image', 'https://…/image.png', (v) => _wrap('[img]$v', '[/img]'))),
+      (Icons.smart_display_outlined, 'Video', () => _ask('YouTube video', 'https://youtube.com/watch?v=…', (v) => _wrap('[yt]$v', '[/yt]'))),
+      (Icons.code, 'Code', () => _ask('Code language', 'c, go, python, php…', (v) => _wrap('[code=$v]', '[/code]'))),
+      (Icons.format_quote, 'Quote', () => _wrap('[quote]', '[/quote]')),
+      (Icons.visibility_off_outlined, 'Spoiler', () => _wrap('[spoiler]', '[/spoiler]')),
+      (Icons.alternate_email, 'Mention a user', () => _ask('Mention', 'username', (v) => _wrap('[user]$v', '[/user]'))),
+      (Icons.folder_outlined, 'Link a project', () => _ask('Project', 'project name', (v) => _wrap('[project]$v', '[/project]'))),
+      (Icons.format_list_bulleted, 'List', () => _wrap('[list]\n[*]', '\n[/list]')),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final (icon, tip, f) in tools)
+                IconButton(tooltip: tip, icon: Icon(icon, size: 20), onPressed: _preview ? null : f, visualDensity: VisualDensity.compact),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 4),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: false, icon: Icon(Icons.edit, size: 18), tooltip: 'Write'),
+            ButtonSegment(value: true, icon: Icon(Icons.preview, size: 18), tooltip: 'Preview'),
+          ],
+          selected: {_preview},
+          onSelectionChanged: (s) => setState(() => _preview = s.first),
+        ),
+      ]),
+      const SizedBox(height: 6),
+      if (_preview)
+        Container(
+          constraints: const BoxConstraints(minHeight: 140),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            border: Border.all(color: Theme.of(context).dividerColor),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: c.text.trim().isEmpty
+              ? const Text('Nothing to preview')
+              : MessageView(escapeHtml(c.text)),
+        )
+      else
+        TextField(
+          controller: c,
+          focusNode: widget.focusNode,
+          autofocus: widget.autofocus,
+          minLines: widget.minLines,
+          maxLines: null,
+          keyboardType: TextInputType.multiline,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(hintText: widget.hint),
+        ),
+    ]);
+  }
+}

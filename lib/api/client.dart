@@ -1,0 +1,324 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../config.dart';
+import 'auth.dart';
+import 'models.dart';
+
+class ApiException implements Exception {
+  final int status;
+  final String message;
+  ApiException(this.status, this.message);
+  @override
+  String toString() => message;
+}
+
+/// Raised when the session is gone (refresh failed): the user must log in again.
+class UnauthorizedException extends ApiException {
+  UnauthorizedException() : super(401, 'Your session expired, please log in again');
+}
+
+/// Client of the NERDZ API (v1). Refreshes the access token when needed.
+class NerdzApi {
+  final http.Client _http;
+  final OAuth _oauth;
+  final TokenStore _store;
+  Tokens? _tokens;
+  Future<Tokens>? _refreshing;
+
+  /// Called when the session cannot be restored.
+  void Function()? onUnauthorized;
+
+  NerdzApi({http.Client? client, TokenStore? store})
+      : _http = client ?? http.Client(),
+        _oauth = OAuth(client),
+        _store = store ?? TokenStore();
+
+  Tokens? get tokens => _tokens;
+  bool get loggedIn => _tokens != null;
+
+  Future<void> setTokens(Tokens? tokens) async {
+    _tokens = tokens;
+    await _store.write(tokens);
+  }
+
+  Future<bool> restore() async {
+    _tokens = await _store.read();
+    return _tokens != null;
+  }
+
+  Future<Tokens> login() async {
+    final tokens = await _oauth.login();
+    await setTokens(tokens);
+    return tokens;
+  }
+
+  Future<void> logout() => setTokens(null);
+
+  /// A valid access token, refreshed if expired.
+  Future<String> accessToken() async {
+    final t = _tokens;
+    if (t == null) throw UnauthorizedException();
+    if (!t.expired) return t.accessToken;
+    return (await _refresh()).accessToken;
+  }
+
+  Future<Tokens> _refresh() {
+    return _refreshing ??= () async {
+      try {
+        final t = _tokens;
+        if (t == null || t.refreshToken.isEmpty) throw UnauthorizedException();
+        final fresh = await _oauth.refresh(t.refreshToken);
+        await setTokens(fresh);
+        return fresh;
+      } on AuthException {
+        await setTokens(null);
+        onUnauthorized?.call();
+        throw UnauthorizedException();
+      } finally {
+        _refreshing = null;
+      }
+    }();
+  }
+
+  Uri _uri(String path, [Map<String, dynamic>? query]) {
+    final q = <String, String>{};
+    query?.forEach((k, v) {
+      if (v != null && v != false && '$v'.isNotEmpty) q[k] = '$v';
+    });
+    return Uri.parse('${Config.apiBase}$path').replace(queryParameters: q.isEmpty ? null : q);
+  }
+
+  Future<dynamic> _send(String method, String path, {Map<String, dynamic>? query, Object? body, bool retry = true}) async {
+    final token = await accessToken();
+    final request = http.Request(method, _uri(path, query));
+    request.headers['Authorization'] = 'Bearer $token';
+    request.headers['Accept'] = 'application/json';
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    final response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 30)));
+    if (response.statusCode == 401 && retry) {
+      // the token may have been revoked or expired early: refresh once
+      await _refresh();
+      return _send(method, path, query: query, body: body, retry: false);
+    }
+    dynamic json;
+    try {
+      json = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      throw ApiException(response.statusCode, response.body.isEmpty ? 'Error ${response.statusCode}' : response.body);
+    }
+    if (json is Map<String, dynamic> && json.containsKey('success')) {
+      if (json['success'] != true) {
+        final msg = '${json['humanMessage'] ?? json['message'] ?? 'Error'}';
+        throw ApiException(response.statusCode, _humanError(msg));
+      }
+      return json['data'];
+    }
+    if (response.statusCode >= 400) throw ApiException(response.statusCode, '$json');
+    return json;
+  }
+
+  /// Turns the database errors raised by the triggers in something readable.
+  static String _humanError(String msg) {
+    const known = {
+      'FLOOD': 'You are posting too fast, wait a few seconds',
+      'NO_EMPTY_MESSAGE': 'The message is empty',
+      'CANT_PM_YOURSELF': "You can't send a message to yourself",
+      'CLOSED_PROJECT': 'This project is closed',
+      'CLOSED_POST': 'This post is closed',
+      'YOU_HAVE_BEEN_BLACKLISTED': 'This user blacklisted you',
+      'YOU_BLACKLISTED_THIS_USER': 'You blacklisted this user',
+    };
+    for (final e in known.entries) {
+      if (msg.contains(e.key)) return e.value;
+    }
+    return msg;
+  }
+
+  Future<dynamic> get(String path, [Map<String, dynamic>? query]) => _send('GET', path, query: query);
+  Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body: body ?? {});
+  Future<dynamic> put(String path, [Object? body]) => _send('PUT', path, body: body ?? {});
+  Future<dynamic> delete(String path, [Object? body]) => _send('DELETE', path, body: body);
+
+  static List<T> _list<T>(dynamic data, T Function(Map<String, dynamic>) f) =>
+      ((data as List?) ?? []).whereType<Map<String, dynamic>>().map(f).toList();
+
+  // ---- users ------------------------------------------------------------------------------
+
+  Future<UserProfile> me() async => UserProfile.fromJson(await get('/me'));
+
+  /// [id] is a numeric id or a username.
+  Future<UserProfile> user(Object id) async => UserProfile.fromJson(await get('/users/$id'));
+
+  Future<List<Info>> userList(Object id, String what) async {
+    final data = await get('/users/$id/$what');
+    return _list(data, (j) => Info.fromJson(j['info'] as Map<String, dynamic>? ?? j));
+  }
+
+  Future<void> follow(int userId, bool follow) =>
+      follow ? post('/me/following/users/$userId') : delete('/me/following/users/$userId');
+
+  Future<void> blacklist(int userId, bool add, [String motivation = '']) =>
+      add ? post('/me/blacklist/$userId', {'message': motivation}) : delete('/me/blacklist/$userId');
+
+  Future<void> whitelist(int userId, bool add) => add ? post('/me/whitelist/$userId') : delete('/me/whitelist/$userId');
+
+  // ---- projects ---------------------------------------------------------------------------
+
+  Future<ProjectProfile> project(Object id) async => ProjectProfile.fromJson(await get('/projects/$id'));
+
+  Future<List<Info>> projectList(Object id, String what) async {
+    final data = await get('/projects/$id/$what');
+    return _list(data, (j) => Info.fromJson(j['info'] as Map<String, dynamic>? ?? j));
+  }
+
+  Future<List<Info>> followedProjects() async {
+    final data = await get('/me/following/projects');
+    return _list(data, (j) => Info.fromJson(j['info'] as Map<String, dynamic>? ?? j));
+  }
+
+  Future<void> followProject(int projectId, bool follow) =>
+      follow ? post('/me/following/projects/$projectId') : delete('/me/following/projects/$projectId');
+
+  // ---- posts ------------------------------------------------------------------------------
+
+  static String boardPath(BoardType type, int id) => type == BoardType.project ? '/projects/$id' : '/users/$id';
+  static String postPath(Post p) => '${boardPath(p.type, p.to.id)}/posts/${p.pid}';
+
+  /// The home: posts from users and projects. [older] is the last post received.
+  Future<List<Post>> home({Post? older, bool following = false, String? lang, int n = 20}) async {
+    final data = await get('/me/home', {
+      'n': n,
+      'following': following ? '1' : null,
+      'lang': lang,
+      'older': older?.hpid,
+      'olderType': older == null ? null : (older.isProject ? 'project' : 'user'),
+    });
+    return _list(data, Post.fromJson);
+  }
+
+  Future<List<Post>> boardPosts(BoardType type, int id, {Post? older, int n = 20}) async {
+    final data = await get('${boardPath(type, id)}/posts', {'n': n, 'older': older?.hpid});
+    return _list(data, Post.fromJson);
+  }
+
+  Future<Post> postOf(BoardType type, int boardId, int pid) async =>
+      Post.fromJson(await get('${boardPath(type, boardId)}/posts/$pid'));
+
+  /// Writes on a board: on the profile of [boardId] or in a project.
+  Future<Post> newPost(BoardType type, int boardId, String message) async =>
+      Post.fromJson(await post('${boardPath(type, boardId)}/posts', {'message': message}));
+
+  Future<Post> editPost(Post p, String message) async => Post.fromJson(await put(postPath(p), {'message': message}));
+
+  Future<void> deletePost(Post p) => delete(postPath(p));
+
+  Future<void> votePost(Post p, int vote) => post('${postPath(p)}/votes', {'vote': vote});
+
+  Future<void> bookmark(Post p, bool add) => add ? post('${postPath(p)}/bookmarks') : delete('${postPath(p)}/bookmarks');
+
+  Future<void> lurk(Post p, bool add) => add ? post('${postPath(p)}/lurks') : delete('${postPath(p)}/lurks');
+
+  /// Locking a post disables its notifications.
+  Future<void> lock(Post p, bool add) => add ? post('${postPath(p)}/locks') : delete('${postPath(p)}/locks');
+
+  /// Bookmarked posts with the time of the bookmark, the last bookmarked first.
+  Future<List<(Post, DateTime)>> bookmarks({DateTime? before}) async {
+    final data = await get('/me/bookmarks', {
+      'n': 20,
+      'before': before == null ? null : before.microsecondsSinceEpoch / 1e6,
+    });
+    return _list(
+      data,
+      (j) => (
+        Post.fromJson(j['post'] as Map<String, dynamic>),
+        DateTime.fromMicrosecondsSinceEpoch((((j['timestamp'] as num?) ?? 0) * 1e6).round()),
+      ),
+    );
+  }
+
+  // ---- comments ---------------------------------------------------------------------------
+
+  /// The last [n] comments older than [older] (hcid), oldest first.
+  Future<List<Comment>> comments(Post p, {int? older, int n = 20}) async {
+    final data = await get('${postPath(p)}/comments', {'n': n, 'older': older});
+    return _list(data, Comment.fromJson);
+  }
+
+  Future<Comment> newComment(Post p, String message) async =>
+      Comment.fromJson(await post('${postPath(p)}/comments', {'message': message}));
+
+  Future<Comment> editComment(Post p, Comment c, String message) async =>
+      Comment.fromJson(await put('${postPath(p)}/comments/${c.hcid}', {'message': message}));
+
+  Future<void> deleteComment(Post p, Comment c) => delete('${postPath(p)}/comments/${c.hcid}');
+
+  Future<void> voteComment(Post p, Comment c, int vote) => post('${postPath(p)}/comments/${c.hcid}/votes', {'vote': vote});
+
+  // ---- private messages -------------------------------------------------------------------
+
+  Future<List<Conversation>> conversations() async => _list(await get('/me/pms'), Conversation.fromJson);
+
+  /// Messages exchanged with [other], newest first.
+  Future<List<Pm>> conversation(int other, {int? older, int n = 30}) async =>
+      _list(await get('/me/pms/$other', {'n': n, 'older': older}), Pm.fromJson);
+
+  Future<Pm> sendPm(int other, String message) async => Pm.fromJson(await post('/me/pms/$other', {'message': message}));
+
+  Future<void> deleteConversation(int other) => delete('/me/pms/$other');
+
+  Future<void> deletePm(int other, int pmid) => delete('/me/pms/$other/$pmid');
+
+  // ---- notifications ----------------------------------------------------------------------
+
+  Future<List<NotificationItem>> notifications({DateTime? before, bool unreadOnly = false, int n = 30}) async {
+    final data = await get('/me/notifications', {
+      'n': n,
+      'unread': unreadOnly ? '1' : null,
+      'before': before == null ? null : before.microsecondsSinceEpoch / 1e6,
+    });
+    return _list(data, NotificationItem.fromJson);
+  }
+
+  Future<Counts> counts() async => Counts.fromJson(await get('/me/notifications/count'));
+
+  Future<Counts> markRead({Post? post}) async => Counts.fromJson(await this.post(
+      '/me/notifications/read', post == null ? {} : {'hpid': post.hpid, 'type': post.isProject ? 'project' : 'user'}));
+
+  Future<void> registerDevice(String token, String platform) => post('/me/devices', {'token': token, 'platform': platform});
+
+  Future<void> unregisterDevice(String token) => delete('/me/devices/${Uri.encodeComponent(token)}');
+
+  /// The websocket URL of the notifications of the current user.
+  Future<Uri> streamUri() async {
+    final token = await accessToken();
+    final base = Uri.parse(Config.apiBase);
+    return base.replace(
+      scheme: base.scheme == 'https' ? 'wss' : 'ws',
+      path: '${base.path}/stream/me/notifications',
+      queryParameters: {'access_token': token},
+    );
+  }
+
+  // ---- search -----------------------------------------------------------------------------
+
+  Future<List<UserProfile>> searchUsers(String q) async => _list(await get('/search/users', {'q': q}), UserProfile.fromJson);
+
+  Future<List<ProjectProfile>> searchProjects(String q) async =>
+      _list(await get('/search/projects', {'q': q}), ProjectProfile.fromJson);
+
+  Future<List<Post>> searchPosts(String q, {Post? older}) async {
+    final data = await get('/search/posts', {
+      'q': q,
+      'n': 20,
+      'older': older?.hpid,
+      'olderType': older == null ? null : (older.isProject ? 'project' : 'user'),
+    });
+    return _list(data, Post.fromJson);
+  }
+}

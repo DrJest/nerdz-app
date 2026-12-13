@@ -1,0 +1,59 @@
+# Local NERDZ stack for developing the mobile app.
+#
+#   NERDZ_API_SRC   path of a nerdz-api checkout   (default: ../../api)
+#   NERDZ_SITE_SRC  path of a nerdz.eu checkout     (default: ../../php/websites/nerdz.eu)
+#
+# Everything listens on the host network:
+#   postgres  127.0.0.1:56432   (nerdz/nerdz)
+#   api       http://api.local.nerdz.eu:57536/v1
+#   site      http://www.local.nerdz.eu:58090      (login + OAuth2 consent page)
+#
+# The database is created from the production schema, the migrations of the API checkout
+# and seed.sql: test users (tester/tester123, ada/adaada123, ...) and the "NERDZ App"
+# OAuth2 client with every scope (client_id 1).
+name: nerdz-app-dev
+
+services:
+  postgres:
+    image: postgres:16
+    network_mode: host
+    command: ["postgres", "-c", "port=56432", "-c", "fsync=off"]
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/00-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+      - ../../postgres/init/create/schema.pgsql:/nerdz/schema.pgsql:ro
+      - ${NERDZ_API_SRC:-../../api}/db/migrations:/nerdz/migrations:ro
+      - ./seed.sql:/nerdz/seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -p 56432 -U nerdz -d nerdz -c 'select 1 from oauth2_clients' >/dev/null"]
+      interval: 2s
+      retries: 60
+
+  api:
+    build: ${NERDZ_API_SRC:-../../api}
+    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CONF_FILE: /conf/api.json
+    volumes:
+      - ./api.json:/conf/api.json:ro
+      - ${NERDZ_SITE_SRC:-../../php/websites/nerdz.eu}:/srv/http/nerdz.eu:ro
+    restart: unless-stopped
+
+  site:
+    image: nerdzeu/docker-php:1.2.1
+    network_mode: host
+    user: "${UID:-1000}:${GID:-1000}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PHP_CLI_SERVER_WORKERS: 4
+    command: ["php", "-S", "0.0.0.0:58090", "-t", "/srv/http/nerdz.eu", "/router.php"]
+    volumes:
+      - ${NERDZ_SITE_SRC:-../../php/websites/nerdz.eu}:/srv/http/nerdz.eu
+      - ./site.json:/srv/http/nerdz.eu/config.json:ro
+      - ./router.php:/router.php:ro

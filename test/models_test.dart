@@ -1,0 +1,93 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/state/notification_center.dart';
+
+Map<String, dynamic> _info(int id, String username, {String type = 'user'}) => {
+      'id': id,
+      'owner': null,
+      'name': username,
+      'username': username,
+      'website': '',
+      'image': 'https://www.gravatar.com/avatar/abc',
+      'closed': false,
+      'type': type,
+      'board': 'https://www.nerdz.eu/$username.',
+    };
+
+void main() {
+  test('post from the API JSON', () {
+    final p = Post.fromJson({
+      'hpid': 8,
+      'pid': 4,
+      'message': 'Hello from the [b]NERDZ app[/b]! #flutter',
+      'time': '2026-12-13T08:10:00.5Z',
+      'lang': 'en',
+      'news': false,
+      'closed': false,
+      'from': _info(1, 'tester'),
+      'to': _info(1, 'tester'),
+      'rate': 2,
+      'comments': 3,
+      'type': 'user',
+      'canComment': true,
+      'canBookmark': false,
+      'canLurk': true,
+      'canEdit': true,
+      'canDelete': true,
+      'vote': 1,
+      'locked': false,
+    });
+    expect(p.pid, 4);
+    expect(p.comments, 3);
+    expect(p.vote, 1);
+    expect(p.bookmarked, isTrue);
+    expect(p.lurked, isFalse);
+    expect(p.onOwnBoard, isTrue);
+    expect(p.isProject, isFalse);
+    expect(p.time.toUtc(), DateTime.utc(2026, 12, 13, 8, 10, 0, 500));
+  });
+
+  test('conversation: the other user and the unread flag', () {
+    final c = Conversation.fromJson({
+      'from': _info(7, 'grace'),
+      'to': _info(1, 'tester'),
+      'lastMessage': 'hi',
+      'time': '2026-12-13T08:00:00Z',
+      'toRead': true,
+    });
+    expect(c.other(1).username, 'grace');
+    expect(c.other(7).username, 'tester');
+    expect(c.unread(1), isTrue);
+  });
+
+  test('avatar size and identicon fallback', () {
+    final i = Info.fromJson(_info(1, 'tester'));
+    final u = Uri.parse(i.avatar(64));
+    expect(u.queryParameters['s'], '64');
+    expect(u.queryParameters['d'], 'identicon');
+  });
+
+  group('live events', () {
+    test('comment text and target', () {
+      final data = {'type': 'project_comment', 'username': 'ada', 'project': 'compilers', 'pid': '1', 'message': 'nice [b]one[/b]'};
+      final (title, body) = LiveEvent(data).describe();
+      expect(title, 'ada commented in compilers');
+      expect(body, 'nice one');
+      final t = NotificationTarget.fromData(data);
+      expect(t, isA<PostTarget>());
+      expect((t as PostTarget).type, BoardType.project);
+      expect(t.board, 'compilers');
+      expect(t.pid, 1);
+    });
+
+    test('a private message opens the conversation', () {
+      final t = NotificationTarget.fromData({'type': 'pm', 'username': 'linus', 'message': 'ping'});
+      expect(t, isA<ConversationTarget>());
+    });
+
+    test('post keys of the open post', () {
+      expect(NotificationCenter.postKey(false, 'Tester', 4), 'tester.4');
+      expect(NotificationCenter.postKey(true, 'compilers', 1), 'compilers:1');
+    });
+  });
+}

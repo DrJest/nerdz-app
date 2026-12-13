@@ -1,0 +1,560 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_highlight/flutter_highlight.dart';
+import 'package:flutter_highlight/themes/atom-one-dark.dart';
+import 'package:flutter_highlight/themes/atom-one-light.dart';
+
+import '../bbcode/bbcode.dart';
+import '../nav.dart';
+import '../theme.dart';
+
+/// Renders a NERDZ message (BBCode, HTML-escaped as stored) as widgets.
+class MessageView extends StatefulWidget {
+  final String message;
+  final TextStyle? style;
+
+  /// Long messages are cut at this height with a "Show more" button. Null: never.
+  final double? collapsedHeight;
+
+  const MessageView(this.message, {super.key, this.style, this.collapsedHeight});
+
+  @override
+  State<MessageView> createState() => _MessageViewState();
+}
+
+class _MessageViewState extends State<MessageView> {
+  final _recognizers = <GestureRecognizer>[];
+  late List<BBNode> _nodes;
+  bool _expanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nodes = parseBBCode(widget.message);
+  }
+
+  @override
+  void didUpdateWidget(MessageView old) {
+    super.didUpdateWidget(old);
+    if (old.message != widget.message) _nodes = parseBBCode(widget.message);
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _disposeRecognizers();
+    final base = widget.style ?? Theme.of(context).textTheme.bodyMedium!.copyWith(height: 1.4);
+    final builder = _Builder(context, _recognizers, base);
+    builder.walk(_nodes, base);
+    final content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: builder.finish());
+    final limit = widget.collapsedHeight;
+    if (limit == null || _expanded) return content;
+    return LayoutBuilder(builder: (context, constraints) {
+      return _Collapsible(
+        maxHeight: limit,
+        onExpand: () => setState(() => _expanded = true),
+        child: content,
+      );
+    });
+  }
+}
+
+/// Clips the child at maxHeight with a fade and a "Show more" button, only when needed.
+class _Collapsible extends StatefulWidget {
+  final double maxHeight;
+  final Widget child;
+  final VoidCallback onExpand;
+  const _Collapsible({required this.maxHeight, required this.child, required this.onExpand});
+
+  @override
+  State<_Collapsible> createState() => _CollapsibleState();
+}
+
+class _CollapsibleState extends State<_Collapsible> {
+  final _key = GlobalKey();
+  bool _overflows = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  void _measure() {
+    final box = _key.currentContext?.findRenderObject() as RenderBox?;
+    if (!mounted || box == null) return;
+    final over = box.size.height > widget.maxHeight + 40;
+    if (over != _overflows) setState(() => _overflows = over);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inner = KeyedSubtree(key: _key, child: widget.child);
+    if (!_overflows) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: widget.maxHeight + 40),
+        child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: inner),
+      );
+    }
+    final bg = Theme.of(context).cardTheme.color ?? Theme.of(context).colorScheme.surface;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Stack(children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: widget.maxHeight),
+          child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: inner),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 48,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [bg.withValues(alpha: 0), bg],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(onPressed: widget.onExpand, child: const Text('Show more')),
+      ),
+    ]);
+  }
+}
+
+class _Builder {
+  final BuildContext context;
+  final List<GestureRecognizer> recognizers;
+  final TextStyle base;
+  final blocks = <Widget>[];
+  var spans = <InlineSpan>[];
+
+  _Builder(this.context, this.recognizers, this.base);
+
+  Color get _link => Theme.of(context).colorScheme.primary;
+
+  void flush() {
+    // drop the newlines that separate a block from the text around it
+    if (spans.isEmpty) return;
+    final text = Text.rich(TextSpan(children: spans));
+    spans = [];
+    blocks.add(text);
+  }
+
+  void block(Widget w) {
+    _trimTrailingNewline();
+    flush();
+    blocks.add(Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: w));
+    _skipLeadingNewline = true;
+  }
+
+  bool _skipLeadingNewline = false;
+
+  void _trimTrailingNewline() {
+    if (spans.isNotEmpty && spans.last is TextSpan) {
+      final last = spans.last as TextSpan;
+      final t = last.text;
+      if (t != null && t.endsWith('\n') && last.recognizer == null) {
+        final trimmed = t.substring(0, t.length - 1);
+        spans[spans.length - 1] = TextSpan(text: trimmed, style: last.style);
+      }
+    }
+  }
+
+  List<Widget> finish() {
+    flush();
+    return blocks;
+  }
+
+  TapGestureRecognizer _tap(VoidCallback f) {
+    final r = TapGestureRecognizer()..onTap = f;
+    recognizers.add(r);
+    return r;
+  }
+
+  void text(String t, TextStyle style) {
+    if (_skipLeadingNewline) {
+      _skipLeadingNewline = false;
+      if (t.startsWith('\n')) t = t.substring(1);
+    }
+    if (t.isEmpty) return;
+    var last = 0;
+    for (final m in linkOrHashtag.allMatches(t)) {
+      if (m.start > last) spans.add(TextSpan(text: t.substring(last, m.start), style: style));
+      if (m[1] != null) {
+        final url = m[1]!;
+        spans.add(TextSpan(
+          text: url,
+          style: style.copyWith(color: _link),
+          recognizer: _tap(() => openUrl(context, url)),
+        ));
+      } else {
+        final tag = m[2]!;
+        spans.add(TextSpan(
+          text: '#$tag',
+          style: style.copyWith(color: _link),
+          recognizer: _tap(() => openHashtag(context, tag)),
+        ));
+      }
+      last = m.end;
+    }
+    if (last < t.length) spans.add(TextSpan(text: t.substring(last), style: style));
+  }
+
+  void link(String label, TextStyle style, VoidCallback onTap) {
+    spans.add(TextSpan(text: label, style: style.copyWith(color: _link), recognizer: _tap(onTap)));
+  }
+
+  void walk(List<BBNode> nodes, TextStyle style) {
+    for (final n in nodes) {
+      if (n is BBText) {
+        text(n.text, style);
+      } else if (n is BBTag) {
+        tag(n, style);
+      }
+    }
+  }
+
+  void tag(BBTag t, TextStyle style) {
+    final nc = context.nc;
+    switch (t.name) {
+      case 'b':
+        walk(t.children, style.copyWith(fontWeight: FontWeight.bold));
+      case 'i' || 'cur':
+        walk(t.children, style.copyWith(fontStyle: FontStyle.italic));
+      case 'u':
+        walk(t.children, style.copyWith(decoration: TextDecoration.underline));
+      case 'del' || 's':
+        walk(t.children, style.copyWith(decoration: TextDecoration.lineThrough));
+      case 'small' || 'sup' || 'sub':
+        walk(t.children, style.copyWith(fontSize: (style.fontSize ?? 14) * .8));
+      case 'big':
+        walk(t.children, style.copyWith(fontSize: (style.fontSize ?? 14) * 1.35));
+      case 'wat':
+        spans.add(TextSpan(text: 'WAT', style: style.copyWith(fontSize: 30, fontWeight: FontWeight.bold)));
+      case 'n':
+        walk(t.children, style);
+      case 'm' || 'math':
+        spans.add(TextSpan(text: t.text, style: style.copyWith(fontFamily: 'monospace', fontStyle: FontStyle.italic)));
+      case 'url':
+        final url = (t.arg ?? t.text).trim();
+        if (t.arg == null) {
+          link(url, style, () => openUrl(context, url));
+        } else {
+          final label = plainTextOf(t.children);
+          link(label.isEmpty ? url : label, style, () => openUrl(context, url));
+        }
+      case 'user':
+        final name = t.text.trim();
+        link(name, style.copyWith(fontWeight: FontWeight.w600), () => openUser(context, name));
+      case 'project':
+        final name = t.text.trim();
+        link(name, style.copyWith(fontWeight: FontWeight.w600), () => openProject(context, name));
+      case 'wiki':
+        final lang = (t.arg ?? 'en').toLowerCase();
+        final page = plainTextOf(t.children);
+        link(page, style, () => openUrl(context, 'https://$lang.wikipedia.org/wiki/${Uri.encodeComponent(page)}'));
+      case 'hr':
+        block(const Divider());
+      case 'img':
+        final url = t.text.trim();
+        block(_Image(url));
+      case 'yt' || 'youtube' || 'video':
+        final url = t.text.trim();
+        final id = youtubeId(url);
+        if (id != null) {
+          block(_Video(id: id, url: url.startsWith('http') ? url : 'https://www.youtube.com/watch?v=$id'));
+        } else {
+          link(url, style, () => openUrl(context, url));
+        }
+      case 'twitter' || 'music' || 'gist':
+        final v = t.text.trim();
+        final url = t.name == 'gist' && !v.startsWith('http') ? 'https://gist.github.com/$v' : v;
+        if (url.startsWith('http')) {
+          link(url, style, () => openUrl(context, url));
+        } else {
+          text(v, style);
+        }
+      case 'code' || 'c':
+        block(_Code(code: t.text, lang: t.arg ?? ''));
+      case 'quote' || 'commentquote':
+        final inner = _Builder(context, recognizers, base);
+        inner.walk(t.children, base);
+        final who = t.arg == null ? '' : plainText(t.arg!);
+        block(Container(
+          decoration: BoxDecoration(
+            color: nc.quoteBg,
+            border: Border(left: BorderSide(color: Theme.of(context).colorScheme.primary, width: 3)),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (who.isNotEmpty)
+              GestureDetector(
+                onTap: () => openUser(context, who),
+                child: Text('$who wrote:', style: base.copyWith(color: nc.muted, fontWeight: FontWeight.w600, fontSize: 12.5)),
+              ),
+            ...inner.finish(),
+          ]),
+        ));
+      case 'spoiler' || 'hide':
+        final inner = _Builder(context, recognizers, base);
+        inner.walk(t.children, base);
+        block(_Spoiler(label: t.arg == null ? 'Spoiler' : 'Spoiler: ${plainText(t.arg!)}', children: inner.finish()));
+      case 'center' || 'right' || 'left':
+        final inner = _Builder(context, recognizers, base);
+        inner.walk(t.children, style);
+        final align = t.name == 'center'
+            ? CrossAxisAlignment.center
+            : (t.name == 'right' ? CrossAxisAlignment.end : CrossAxisAlignment.start);
+        block(Column(crossAxisAlignment: align, children: inner.finish()));
+      case 'list':
+        final attrs = t.arg ?? '';
+        final type = RegExp(r'type="?(1|a|i)').firstMatch(attrs)?[1];
+        final start = int.tryParse(RegExp(r'start="?(-?\d+)').firstMatch(attrs)?[1] ?? '') ?? 1;
+        final items = t.children.whereType<BBTag>().where((c) => c.name == '*').toList();
+        var i = start;
+        block(Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.only(left: 6, bottom: 2),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 24, child: Text(_marker(type, i++), style: base)),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _inner(item.children))),
+                ]),
+              ),
+          ],
+        ));
+      default:
+        text(t.raw, style);
+    }
+  }
+
+  List<Widget> _inner(List<BBNode> nodes) {
+    final b = _Builder(context, recognizers, base);
+    b.walk(nodes, base);
+    return b.finish();
+  }
+
+  static String _marker(String? type, int i) {
+    switch (type) {
+      case '1':
+        return '$i.';
+      case 'a':
+        return '${String.fromCharCode(96 + ((i - 1) % 26) + 1)}.';
+      case 'i':
+        return '${_roman(i)}.';
+    }
+    return '•';
+  }
+
+  static String _roman(int n) {
+    if (n <= 0) return '$n';
+    const v = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+    const s = ['m', 'cm', 'd', 'cd', 'c', 'xc', 'l', 'xl', 'x', 'ix', 'v', 'iv', 'i'];
+    final b = StringBuffer();
+    for (var k = 0; k < v.length; k++) {
+      while (n >= v[k]) {
+        b.write(s[k]);
+        n -= v[k];
+      }
+    }
+    return b.toString();
+  }
+}
+
+String plainTextOf(List<BBNode> nodes) =>
+    nodes.map((n) => n is BBText ? n.text : plainTextOf((n as BBTag).children)).join().trim();
+
+class _Image extends StatelessWidget {
+  final String url;
+  const _Image(this.url);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!url.startsWith('http')) return Text(url);
+    return GestureDetector(
+      onTap: () => openImage(context, url),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: CachedNetworkImage(
+            imageUrl: url,
+            fit: BoxFit.contain,
+            alignment: Alignment.centerLeft,
+            placeholder: (_, _) => const SizedBox(height: 120, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+            errorWidget: (_, _, _) => TextButton.icon(
+              onPressed: () => openUrl(context, url),
+              icon: const Icon(Icons.broken_image_outlined),
+              label: Text(url, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Video extends StatelessWidget {
+  final String id;
+  final String url;
+  const _Video({required this.id, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => openUrl(context, url),
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Stack(fit: StackFit.expand, children: [
+            CachedNetworkImage(
+              imageUrl: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
+              fit: BoxFit.cover,
+              errorWidget: (_, _, _) => Container(color: Colors.black),
+            ),
+            const Center(child: Icon(Icons.play_circle_fill, size: 64, color: Colors.white)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Languages known by highlight.js, for the aliases used on NERDZ.
+const _langAliases = {
+  'c++': 'cpp',
+  'js': 'javascript',
+  'py': 'python',
+  'sh': 'bash',
+  'shell': 'bash',
+  'html': 'xml',
+  'golang': 'go',
+  'rb': 'ruby',
+  'cs': 'csharp',
+  'c#': 'csharp',
+  'kt': 'kotlin',
+  'ts': 'typescript',
+  'rs': 'rust',
+  'text': 'plaintext',
+};
+
+class _Code extends StatelessWidget {
+  final String code;
+  final String lang;
+  const _Code({required this.code, required this.lang});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final nc = context.nc;
+    final language = _langAliases[lang.toLowerCase()] ?? lang.toLowerCase();
+    final theme = Map<String, TextStyle>.from(dark ? atomOneDarkTheme : atomOneLightTheme);
+    theme['root'] = (theme['root'] ?? const TextStyle()).copyWith(backgroundColor: Colors.transparent);
+    final trimmed = code.replaceAll(RegExp(r'^\n+|\s+$'), '');
+    Widget body;
+    try {
+      body = HighlightView(
+        trimmed,
+        language: language.isEmpty ? 'plaintext' : language,
+        theme: theme,
+        padding: const EdgeInsets.all(10),
+        textStyle: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.35),
+      );
+    } catch (_) {
+      body = Padding(
+        padding: const EdgeInsets.all(10),
+        child: Text(trimmed, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+      );
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: nc.codeBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: nc.border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const SizedBox(width: 10),
+          Text(lang.isEmpty ? 'code' : lang, style: TextStyle(color: nc.muted, fontSize: 12)),
+          const Spacer(),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Copy',
+            iconSize: 16,
+            icon: const Icon(Icons.copy),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: trimmed));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copied')));
+            },
+          ),
+        ]),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: body),
+      ]),
+    );
+  }
+}
+
+class _Spoiler extends StatefulWidget {
+  final String label;
+  final List<Widget> children;
+  const _Spoiler({required this.label, required this.children});
+
+  @override
+  State<_Spoiler> createState() => _SpoilerState();
+}
+
+class _SpoilerState extends State<_Spoiler> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nc;
+    return Container(
+      decoration: BoxDecoration(color: nc.quoteBg, borderRadius: BorderRadius.circular(6), border: Border.all(color: nc.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(children: [
+              Icon(_open ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: nc.muted),
+              const SizedBox(width: 6),
+              Expanded(child: Text(widget.label, style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600))),
+            ]),
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: widget.children),
+          ),
+      ]),
+    );
+  }
+}

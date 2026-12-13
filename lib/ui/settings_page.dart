@@ -1,0 +1,102 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../config.dart';
+import '../nav.dart';
+import '../state/app_state.dart';
+import '../state/notification_center.dart';
+import '../util.dart';
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final center = context.watch<NotificationCenter>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(children: [
+        const _Header('Appearance'),
+        RadioGroup<ThemeMode>(
+          groupValue: app.themeMode,
+          onChanged: (m) => app.setThemeMode(m!),
+          child: const Column(children: [
+            RadioListTile(value: ThemeMode.dark, title: Text('Dark')),
+            RadioListTile(value: ThemeMode.light, title: Text('Light')),
+            RadioListTile(value: ThemeMode.system, title: Text('Like the system')),
+          ]),
+        ),
+        const Divider(),
+        const _Header('Notifications'),
+        SwitchListTile(
+          title: const Text('System notifications'),
+          subtitle: Text(Config.pushEnabled
+              ? 'Push notifications for messages, comments, mentions and followers'
+              : 'Shown while the app is open, and checked every 15 minutes in background'),
+          value: app.notificationsEnabled,
+          onChanged: (v) async {
+            await app.setNotificationsEnabled(v);
+            await center.setEnabled(v);
+          },
+        ),
+        ListTile(
+          leading: Icon(center.connected ? Icons.bolt : Icons.bolt_outlined),
+          title: Text(center.connected ? 'Live updates connected' : 'Live updates offline, reconnecting…'),
+        ),
+        const Divider(),
+        const _Header('Account'),
+        ListTile(
+          leading: const Icon(Icons.manage_accounts_outlined),
+          title: const Text('Profile, password and privacy'),
+          subtitle: const Text('Edit them on the website'),
+          onTap: () => openUrl(context, '${Config.siteUrl}/preferences.php'),
+        ),
+        ListTile(
+          leading: const Icon(Icons.apps_outlined),
+          title: const Text('Authorized applications'),
+          subtitle: const Text('Revoke the access of this app from the website'),
+          onTap: () => openUrl(context, '${Config.siteUrl}/preferences.php'),
+        ),
+        ListTile(
+          leading: const Icon(Icons.logout),
+          title: const Text('Log out'),
+          onTap: () async {
+            if (!await confirm(context, 'Log out?', action: 'Log out')) return;
+            await center.stop();
+            await app.logout();
+            if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+          },
+        ),
+        const Divider(),
+        const _Header('About'),
+        ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('NERDZ'),
+          subtitle: Text('The app of ${Uri.parse(Config.siteUrl).host}'),
+          onTap: () => showAboutDialog(
+            context: context,
+            applicationName: 'NERDZ',
+            applicationLegalese: 'AGPL-3.0',
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.help_outline),
+          title: const Text('FAQ and terms'),
+          onTap: () => openUrl(context, '${Config.siteUrl}/faq.php'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  final String text;
+  const _Header(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600)),
+      );
+}

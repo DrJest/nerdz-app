@@ -1,0 +1,15 @@
+{
+    "DbUsername": "nerdz",
+    "DbPassword": "nerdz",
+    "DbName": "nerdz",
+    "DbHost": "127.0.0.1",
+    "DbPort": 56432,
+    "DbSSLMode": "disable",
+    "NERDZPath": "/srv/http/nerdz.eu/",
+    "NERDZHost": "www.local.nerdz.eu:58090",
+    "NERDZScheme": "http",
+    "EnableLog": true,
+    "Host": "api.local.nerdz.eu",
+    "Scheme": "http",
+    "Port": 57536
+}

@@ -1,0 +1,256 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../api/client.dart';
+import '../api/models.dart';
+import '../nav.dart';
+import '../theme.dart';
+import '../ui/composer_page.dart';
+import '../util.dart';
+import 'avatar.dart';
+import 'message_view.dart';
+
+/// A post in a list (collapsed) or on its page (full).
+class PostCard extends StatefulWidget {
+  final Post post;
+  final bool full;
+  final void Function(Post)? onDeleted;
+  final VoidCallback? onChanged;
+
+  const PostCard({super.key, required this.post, this.full = false, this.onDeleted, this.onChanged});
+
+  @override
+  State<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends State<PostCard> {
+  Post get post => widget.post;
+  NerdzApi get api => context.read<NerdzApi>();
+
+  Future<void> _vote(int v) async {
+    final old = post.vote;
+    final next = old == v ? 0 : v;
+    setState(() {
+      post.rate += next - old;
+      post.vote = next;
+    });
+    try {
+      await api.votePost(post, next);
+    } catch (e) {
+      setState(() {
+        post.rate -= next - old;
+        post.vote = old;
+      });
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _toggle(String what) async {
+    try {
+      switch (what) {
+        case 'bookmark':
+          final add = !post.bookmarked;
+          await api.bookmark(post, add);
+          setState(() {
+            post.canBookmark = !add;
+            post.bookmarkers += add ? 1 : -1;
+          });
+          if (mounted) showInfo(context, add ? 'Bookmarked' : 'Bookmark removed');
+        case 'lurk':
+          final add = !post.lurked;
+          await api.lurk(post, add);
+          setState(() {
+            post.canLurk = !add;
+            post.lurkers += add ? 1 : -1;
+          });
+          if (mounted) showInfo(context, add ? 'You will be notified of new comments' : 'You are no longer lurking');
+        case 'lock':
+          final add = !post.locked;
+          await api.lock(post, add);
+          setState(() => post.locked = add);
+          if (mounted) showInfo(context, add ? 'Notifications disabled for this post' : 'Notifications enabled for this post');
+      }
+      widget.onChanged?.call();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _menu(String action) async {
+    switch (action) {
+      case 'share':
+        await SharePlus.instance.share(ShareParams(text: webUrlOf(post)));
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: webUrlOf(post)));
+        if (mounted) showInfo(context, 'Link copied');
+      case 'browser':
+        if (mounted) openUrl(context, webUrlOf(post).replaceFirst(RegExp(r'^https?://'), 'https://'));
+      case 'edit':
+        final edited = await push<Post>(context, ComposerPage.editPost(post));
+        if (edited != null) {
+          setState(() => post.message = edited.message);
+          widget.onChanged?.call();
+        }
+      case 'delete':
+        if (!await confirm(context, 'Delete this post?')) return;
+        try {
+          await api.deletePost(post);
+          widget.onDeleted?.call(post);
+          if (mounted && widget.full) Navigator.of(context).pop(post);
+        } catch (e) {
+          if (mounted) showError(context, e);
+        }
+      case 'bookmark' || 'lurk' || 'lock':
+        await _toggle(action);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nc = context.nc;
+    final theme = Theme.of(context);
+    final muted = TextStyle(color: nc.muted, fontSize: 12.5);
+    final showTarget = post.isProject || post.from.id != post.to.id;
+
+    final header = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Avatar(info: post.from, size: 40, onTap: () => openUser(context, post.from.id)),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+            GestureDetector(
+              onTap: () => openUser(context, post.from.id),
+              child: Text(post.from.username, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            if (showTarget) ...[
+              Icon(Icons.arrow_right, size: 18, color: nc.muted),
+              GestureDetector(
+                onTap: () => post.isProject ? openProject(context, post.to.id) : openUser(context, post.to.id),
+                child: Text(
+                  post.isProject ? post.to.name : post.to.username,
+                  style: TextStyle(fontWeight: FontWeight.w600, color: post.isProject ? theme.colorScheme.primary : null),
+                ),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 2),
+          Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Tooltip(message: fullTime(post.time), child: Text(shortTime(post.time), style: muted)),
+            if (post.news)
+              Text('NEWS', style: muted.copyWith(color: nc.news, fontWeight: FontWeight.bold)),
+            if (post.closed) Icon(Icons.lock_outline, size: 13, color: nc.muted),
+            if (post.revisions > 0) Text('edited', style: muted),
+          ]),
+        ]),
+      ),
+      _overflow(),
+    ]);
+
+    final actions = Row(children: [
+      _VoteButton(icon: Icons.arrow_upward, active: post.vote == 1, color: nc.good, onTap: () => _vote(1), tooltip: 'Upvote'),
+      SizedBox(
+        width: 28,
+        child: Text(
+          '${post.rate}',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: post.rate > 0 ? nc.good : (post.rate < 0 ? nc.bad : nc.muted),
+          ),
+        ),
+      ),
+      _VoteButton(icon: Icons.arrow_downward, active: post.vote == -1, color: nc.bad, onTap: () => _vote(-1), tooltip: 'Downvote'),
+      const SizedBox(width: 8),
+      TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: nc.muted, visualDensity: VisualDensity.compact),
+        onPressed: widget.full ? null : () => openPost(context, post, focusComment: post.comments == 0),
+        icon: const Icon(Icons.chat_bubble_outline, size: 18),
+        label: Text('${post.comments}'),
+      ),
+      const Spacer(),
+      IconButton(
+        tooltip: post.bookmarked ? 'Remove bookmark' : 'Bookmark',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(post.bookmarked ? Icons.bookmark : Icons.bookmark_border,
+            size: 20, color: post.bookmarked ? theme.colorScheme.primary : nc.muted),
+        onPressed: () => _toggle('bookmark'),
+      ),
+      IconButton(
+        tooltip: 'Share',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(Icons.share_outlined, size: 20, color: nc.muted),
+        onPressed: () => _menu('share'),
+      ),
+    ]);
+
+    final body = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        header,
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: MessageView(post.message, collapsedHeight: widget.full ? null : 360),
+        ),
+        const SizedBox(height: 4),
+        actions,
+      ]),
+    );
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: widget.full ? body : InkWell(onTap: () => openPost(context, post), child: body),
+    );
+  }
+
+  Widget _overflow() {
+    return PopupMenuButton<String>(
+      tooltip: 'More',
+      icon: Icon(Icons.more_horiz, color: context.nc.muted),
+      onSelected: _menu,
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'copy', child: ListTile(leading: Icon(Icons.link), title: Text('Copy link'))),
+        const PopupMenuItem(value: 'browser', child: ListTile(leading: Icon(Icons.open_in_browser), title: Text('Open in browser'))),
+        PopupMenuItem(
+          value: 'lurk',
+          child: ListTile(
+            leading: Icon(post.lurked ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            title: Text(post.lurked ? 'Stop lurking' : 'Lurk (follow comments)'),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'lock',
+          child: ListTile(
+            leading: Icon(post.locked ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+            title: Text(post.locked ? 'Enable notifications' : 'Disable notifications'),
+          ),
+        ),
+        if (post.canEdit) const PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit'))),
+        if (post.canDelete)
+          const PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+      ],
+    );
+  }
+}
+
+class _VoteButton extends StatelessWidget {
+  final IconData icon;
+  final bool active;
+  final Color color;
+  final VoidCallback onTap;
+  final String tooltip;
+  const _VoteButton({required this.icon, required this.active, required this.color, required this.onTap, required this.tooltip});
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      isSelected: active,
+      icon: Icon(icon, size: 20, color: active ? color : context.nc.muted),
+      onPressed: onTap,
+    );
+  }
+}

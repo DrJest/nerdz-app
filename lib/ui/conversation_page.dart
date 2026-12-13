@@ -1,0 +1,269 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../api/client.dart';
+import '../api/models.dart';
+import '../nav.dart';
+import '../state/app_state.dart';
+import '../state/notification_center.dart';
+import '../theme.dart';
+import '../util.dart';
+import '../widgets/avatar.dart';
+import '../widgets/message_view.dart';
+
+/// The private conversation with another user.
+class ConversationPage extends StatefulWidget {
+  final Info other;
+  const ConversationPage({super.key, required this.other});
+
+  @override
+  State<ConversationPage> createState() => _ConversationPageState();
+}
+
+class _ConversationPageState extends State<ConversationPage> {
+  /// Newest first: the list is reversed.
+  final _pms = <Pm>[];
+  bool _loading = true;
+  bool _hasOlder = false;
+  Object? _error;
+  final _text = TextEditingController();
+  bool _sending = false;
+  StreamSubscription<LiveEvent>? _live;
+  late final NotificationCenter _center;
+
+  NerdzApi get api => context.read<NerdzApi>();
+
+  @override
+  void initState() {
+    super.initState();
+    _center = context.read<NotificationCenter>();
+    _center.openConversation = widget.other.username;
+    _live = _center.events
+        .where((e) => e.type == 'pm' && e.username.toLowerCase() == widget.other.username.toLowerCase())
+        .listen((_) => _loadNewest());
+    _loadNewest();
+  }
+
+  @override
+  void dispose() {
+    if (_center.openConversation == widget.other.username) _center.openConversation = null;
+    _live?.cancel();
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadNewest() async {
+    try {
+      final latest = await api.conversation(widget.other.id, n: 30);
+      if (!mounted) return;
+      setState(() {
+        final known = _pms.map((p) => p.pmid).toSet();
+        if (_pms.isEmpty) _hasOlder = latest.length >= 30;
+        _pms.insertAll(0, latest.where((p) => !known.contains(p.pmid)));
+        _pms.sort((a, b) => b.pmid.compareTo(a.pmid));
+        _loading = false;
+        _error = null;
+      });
+      _center.refresh();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadOlder() async {
+    if (_pms.isEmpty) return;
+    try {
+      final older = await api.conversation(widget.other.id, older: _pms.last.pmid, n: 30);
+      setState(() {
+        _pms.addAll(older);
+        _hasOlder = older.length >= 30;
+      });
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _send() async {
+    final text = _text.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _sending = true);
+    try {
+      await api.sendPm(widget.other.id, text);
+      _text.clear();
+      await _loadNewest();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _deleteConversation() async {
+    if (!await confirm(context, 'Delete the conversation with ${widget.other.username}?')) return;
+    try {
+      await api.deleteConversation(widget.other.id);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _deletePm(Pm pm) async {
+    if (!await confirm(context, 'Delete this message?')) return;
+    try {
+      await api.deletePm(widget.other.id, pm.pmid);
+      setState(() => _pms.remove(pm));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.watch<AppState>().myId;
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: InkWell(
+          onTap: () => openUser(context, widget.other.id),
+          child: Row(children: [
+            Avatar(info: widget.other, size: 34),
+            const SizedBox(width: 10),
+            Text(widget.other.username),
+          ]),
+        ),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (a) => a == 'delete' ? _deleteConversation() : openUser(context, widget.other.id),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'profile', child: Text('View profile')),
+              PopupMenuItem(value: 'delete', child: Text('Delete conversation')),
+            ],
+          ),
+        ],
+      ),
+      body: Column(children: [
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : (_error != null && _pms.isEmpty)
+                  ? EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _loadNewest)
+                  : _pms.isEmpty
+                      ? EmptyState(icon: Icons.waving_hand_outlined, message: 'Say hi to ${widget.other.username}!')
+                      : ListView.builder(
+                          reverse: true,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: _pms.length + (_hasOlder ? 1 : 0),
+                          itemBuilder: (context, i) {
+                            if (i == _pms.length) {
+                              return Center(child: TextButton(onPressed: _loadOlder, child: const Text('Load older messages')));
+                            }
+                            final pm = _pms[i];
+                            final mine = pm.from.id == me;
+                            final newDay = i == _pms.length - 1 || !_sameDay(_pms[i + 1].time, pm.time);
+                            return Column(children: [
+                              if (newDay) _DayLabel(pm.time),
+                              _Bubble(pm: pm, mine: mine, onLongPress: pm.canDelete || mine ? () => _deletePm(pm) : null),
+                            ]);
+                          },
+                        ),
+        ),
+        _composer(),
+      ]),
+    );
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+  Widget _composer() {
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: context.nc.border))),
+          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: TextField(
+                controller: _text,
+                minLines: 1,
+                maxLines: 6,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(hintText: 'Message', isDense: true),
+              ),
+            ),
+            const SizedBox(width: 4),
+            IconButton.filled(
+              tooltip: 'Send',
+              onPressed: _sending ? null : _send,
+              icon: _sending
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.send, size: 20),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _DayLabel extends StatelessWidget {
+  final DateTime day;
+  const _DayLabel(this.day);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text(fullTime(day).split(' ').take(3).join(' '), style: TextStyle(fontSize: 12, color: context.nc.muted)),
+      );
+}
+
+class _Bubble extends StatelessWidget {
+  final Pm pm;
+  final bool mine;
+  final VoidCallback? onLongPress;
+  const _Bubble({required this.pm, required this.mine, this.onLongPress});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg = mine ? scheme.primary.withValues(alpha: .18) : scheme.surface;
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: Container(
+          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
+          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          decoration: BoxDecoration(
+            color: bg,
+            border: Border.all(color: context.nc.border),
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(14),
+              topRight: const Radius.circular(14),
+              bottomLeft: Radius.circular(mine ? 14 : 4),
+              bottomRight: Radius.circular(mine ? 4 : 14),
+            ),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            MessageView(pm.message),
+            const SizedBox(height: 2),
+            Text(
+              '${shortTime(pm.time)}${mine && !pm.toRead ? ' · read' : ''}',
+              style: TextStyle(fontSize: 11, color: context.nc.muted),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

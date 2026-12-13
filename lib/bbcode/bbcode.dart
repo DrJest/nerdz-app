@@ -1,0 +1,270 @@
+// Parser of the NERDZ BBCode dialect.
+//
+// Messages are stored HTML-escaped (the website and the API run htmlspecialchars before
+// saving), so the text is unescaped here. The result is a tree of [BBNode]: text, or a tag
+// with its argument and children. Code blocks are never parsed, unknown or unbalanced tags
+// stay as text, like on the website.
+
+/// Tags that have a closing tag.
+const pairedTags = {
+  'b', 'i', 'u', 'del', 's', 'cur', 'small', 'big', 'url', 'img', 'quote', 'commentquote', 'spoiler',
+  'user', 'project', 'wiki', 'list', 'code', 'c', 'm', 'math', 'yt', 'youtube', 'video', 'twitter',
+  'music', 'gist', 'sup', 'sub', 'center', 'right', 'left', 'hide', 'n',
+};
+
+/// Tags without a closing tag.
+const singleTags = {'hr', 'wat', '*'};
+
+/// Tags whose content is kept verbatim.
+const rawTags = {'code', 'c', 'm', 'math', 'url', 'img', 'yt', 'youtube', 'video', 'twitter', 'music', 'gist', 'user', 'project'};
+
+String unescapeHtml(String s) {
+  if (!s.contains('&')) return s;
+  return s.replaceAllMapped(RegExp(r'&(#x?[0-9a-fA-F]+|[a-zA-Z]+);'), (m) {
+    final e = m[1]!;
+    switch (e) {
+      case 'lt':
+        return '<';
+      case 'gt':
+        return '>';
+      case 'amp':
+        return '&';
+      case 'quot':
+        return '"';
+      case 'apos':
+        return "'";
+      case 'nbsp':
+        return ' ';
+    }
+    if (e.startsWith('#')) {
+      final code = e.startsWith('#x') || e.startsWith('#X')
+          ? int.tryParse(e.substring(2), radix: 16)
+          : int.tryParse(e.substring(1));
+      if (code != null && code > 0 && code <= 0x10FFFF) return String.fromCharCode(code);
+    }
+    return m[0]!;
+  });
+}
+
+abstract class BBNode {
+  const BBNode();
+}
+
+class BBText extends BBNode {
+  final String text;
+  const BBText(this.text);
+  @override
+  String toString() => 'Text(${text.replaceAll('\n', r'\n')})';
+}
+
+class BBTag extends BBNode {
+  final String name;
+  final String? arg;
+  final List<BBNode> children;
+  BBTag(this.name, this.arg, [List<BBNode>? children]) : children = children ?? [];
+
+  /// The text of the children, without tags (used by the raw tags).
+  String get text => children.map((c) => c is BBText ? c.text : (c as BBTag).raw).join();
+
+  /// The original markup of the node.
+  String get raw => singleTags.contains(name)
+      ? '[$name${arg == null ? '' : '=$arg'}]'
+      : '[$name${arg == null ? '' : '=$arg'}]$text[/$name]';
+
+  @override
+  String toString() => 'Tag($name${arg == null ? '' : '=$arg'}, $children)';
+}
+
+final _tagRe = RegExp(r'\[(/?)([a-zA-Z*]+)(?:=([^\]\n]*)|(\s+[a-z]+=[^\]\n]*))?\]');
+
+/// Strips the quotes the website allows around arguments: [url="..."]
+String? _cleanArg(String? a) {
+  if (a == null) return null;
+  var s = a.trim();
+  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
+    s = s.substring(1, s.length - 1);
+  }
+  return s;
+}
+
+/// Parses an (HTML-escaped) message.
+List<BBNode> parseBBCode(String escaped) {
+  final input = unescapeHtml(escaped).replaceAll('\r\n', '\n');
+  final root = BBTag('', null);
+  final stack = <BBTag>[root];
+  var pos = 0;
+
+  void addText(String t) {
+    if (t.isEmpty) return;
+    final children = stack.last.children;
+    if (children.isNotEmpty && children.last is BBText) {
+      children[children.length - 1] = BBText((children.last as BBText).text + t);
+    } else {
+      children.add(BBText(t));
+    }
+  }
+
+  while (pos < input.length) {
+    final matches = _tagRe.allMatches(input, pos).iterator;
+    if (!matches.moveNext()) {
+      addText(input.substring(pos));
+      break;
+    }
+    final m = matches.current;
+    addText(input.substring(pos, m.start));
+    pos = m.end;
+
+    final closing = m[1] == '/';
+    final name = m[2]!.toLowerCase();
+    // [list type="a" start="3"]: attributes are kept, unparsed, as the argument
+    final arg = _cleanArg(m[3]) ?? m[4]?.trim();
+
+    if (closing) {
+      // close the nearest open tag with this name; otherwise it is text
+      final idx = stack.lastIndexWhere((t) => t.name == name);
+      if (idx <= 0) {
+        addText(m[0]!);
+        continue;
+      }
+      // tags left open inside are turned back into text
+      while (stack.length - 1 > idx) {
+        _unwrap(stack);
+      }
+      stack.removeLast();
+      continue;
+    }
+
+    if (singleTags.contains(name)) {
+      if (name == '*' && !stack.any((t) => t.name == 'list')) {
+        addText(m[0]!);
+        continue;
+      }
+      if (name == '*') {
+        // a list item: close the previous one
+        if (stack.last.name == '*') stack.removeLast();
+        final item = BBTag('*', null);
+        stack.last.children.add(item);
+        stack.add(item);
+        continue;
+      }
+      stack.last.children.add(BBTag(name, arg));
+      continue;
+    }
+
+    if (!pairedTags.contains(name)) {
+      addText(m[0]!);
+      continue;
+    }
+
+    if (rawTags.contains(name)) {
+      // everything up to the matching closing tag is content
+      final close = input.toLowerCase().indexOf('[/$name]', pos);
+      if (close < 0) {
+        addText(m[0]!);
+        continue;
+      }
+      final tag = BBTag(name, arg, [BBText(input.substring(pos, close))]);
+      stack.last.children.add(tag);
+      pos = close + name.length + 3;
+      continue;
+    }
+
+    final tag = BBTag(name, arg);
+    stack.last.children.add(tag);
+    stack.add(tag);
+  }
+
+  while (stack.length > 1) {
+    if (stack.last.name == '*') {
+      stack.removeLast();
+      continue;
+    }
+    _unwrap(stack);
+  }
+  return root.children;
+}
+
+/// Removes the unclosed tag on top of the stack, keeping its opening markup as text.
+void _unwrap(List<BBTag> stack) {
+  final tag = stack.removeLast();
+  final parent = stack.last.children;
+  final i = parent.lastIndexOf(tag);
+  if (tag.name == '*') return; // list items close implicitly
+  parent
+    ..removeAt(i)
+    ..insertAll(i, [BBText('[${tag.name}${tag.arg == null ? '' : '=${tag.arg}'}]'), ...tag.children]);
+  // merge adjacent texts
+  for (var k = parent.length - 1; k > 0; k--) {
+    if (parent[k] is BBText && parent[k - 1] is BBText) {
+      parent[k - 1] = BBText((parent[k - 1] as BBText).text + (parent[k] as BBText).text);
+      parent.removeAt(k);
+    }
+  }
+}
+
+/// The plain text of a message: no tags, for previews and notifications.
+String plainText(String escaped, {int? max}) {
+  final buffer = StringBuffer();
+  void walk(List<BBNode> nodes) {
+    for (final n in nodes) {
+      if (n is BBText) {
+        buffer.write(n.text);
+      } else if (n is BBTag) {
+        switch (n.name) {
+          case 'img':
+            buffer.write('[image]');
+          case 'yt' || 'youtube' || 'video':
+            buffer.write('[video]');
+          case 'code' || 'c':
+            buffer.write('[code]');
+          case 'spoiler':
+            buffer.write('[spoiler]');
+          case 'url':
+            n.arg == null ? buffer.write(n.text) : walk(n.children);
+          case 'hr':
+            buffer.write(' ');
+          default:
+            if (rawTags.contains(n.name)) {
+              buffer.write(n.text);
+            } else {
+              walk(n.children);
+            }
+        }
+      }
+    }
+  }
+
+  walk(parseBBCode(escaped));
+  var s = buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (max != null && s.runes.length > max) {
+    s = '${String.fromCharCodes(s.runes.take(max - 1))}…';
+  }
+  return s;
+}
+
+/// The id of a YouTube video from one of its URLs.
+String? youtubeId(String url) {
+  final u = url.trim();
+  final patterns = [
+    RegExp(r'youtu\.be/([\w-]{11})'),
+    RegExp(r'[?&]v=([\w-]{11})'),
+    RegExp(r'youtube\.com/(?:embed|shorts|live)/([\w-]{11})'),
+    RegExp(r'^([\w-]{11})$'),
+  ];
+  for (final p in patterns) {
+    final m = p.firstMatch(u);
+    if (m != null) return m[1];
+  }
+  return null;
+}
+
+/// Matches URLs and hashtags in plain text.
+final linkOrHashtag = RegExp(r'(https?://[^\s<>\[\]"]+[^\s<>\[\]".,;:!?)\x27])|(?<![\w&#])#([\p{L}\p{N}_]{1,44})', unicode: true);
+
+/// Escapes text like the website does before saving (used for the preview).
+String escapeHtml(String s) => s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
