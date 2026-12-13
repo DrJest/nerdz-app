@@ -14,7 +14,7 @@ import workmanager_apple
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
     }
-    WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "eu.nerdz.app.check", earliestBeginInSeconds: 15 * 60)
+    WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "eu.nerdz.app.check", earliestBeginInSeconds: NSNumber(value: 15 * 60))
     UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
