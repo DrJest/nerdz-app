@@ -1,28 +1,27 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/composer_page.dart';
+import 'package:nerdz/ui/people_page.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../api/client.dart';
-import '../api/models.dart';
-import '../nav.dart';
-import '../state/app_state.dart';
-import '../theme.dart';
-import '../util.dart';
-import '../widgets/avatar.dart';
-import '../widgets/message_view.dart';
-import '../widgets/post_list.dart';
-import 'composer_page.dart';
-import 'people_page.dart';
-
 /// A user profile: information and board.
 class ProfilePage extends StatefulWidget {
+  const new({super.key, required this.id, this.embedded = false});
+
   /// Numeric id or username.
   final Object id;
 
   /// Shown as a tab of the home (no back button).
   final bool embedded;
-
-  const ProfilePage({super.key, required this.id, this.embedded = false});
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -45,7 +44,7 @@ class _ProfilePageState extends State<ProfilePage> {
     try {
       final u = await api.user(widget.id);
       if (mounted) setState(() => _user = u);
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
@@ -60,7 +59,7 @@ class _ProfilePageState extends State<ProfilePage> {
     try {
       await api.follow(u.info.id, next);
       await _load();
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
@@ -76,9 +75,13 @@ class _ProfilePageState extends State<ProfilePage> {
           await openUrl(context, webUrlOfBoard(u.info));
         case 'blacklist':
           final add = !(rel?.blacklisted ?? false);
-          if (add && !await confirm(context, 'Blacklist ${u.info.username}?',
-              body: 'They will not be able to write on your profile, comment your posts or send you messages.',
-              action: 'Blacklist')) {
+          if (add &&
+              !await confirm(
+                context,
+                'Blacklist ${u.info.username}?',
+                body: 'They will not be able to write on your profile, comment your posts or send you messages.',
+                action: 'Blacklist',
+              )) {
             return;
           }
           await api.blacklist(u.info.id, add);
@@ -90,17 +93,14 @@ class _ProfilePageState extends State<ProfilePage> {
           await _load();
           if (mounted) showInfo(context, add ? 'Whitelisted' : 'Removed from the whitelist');
       }
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
 
   Future<void> _write() async {
     final u = _user!;
-    final post = await push<Post>(
-      context,
-      _isMe ? const ComposerPage.newPost() : ComposerPage.newPost(boardType: BoardType.user, board: u.info),
-    );
+    final post = await push<Post>(context, _isMe ? const ComposerPage.newPost() : ComposerPage.newPost(board: u.info));
     if (post != null) _posts.prepend(post);
   }
 
@@ -119,8 +119,14 @@ class _ProfilePageState extends State<ProfilePage> {
                 const PopupMenuItem(value: 'share', child: Text('Share profile')),
                 const PopupMenuItem(value: 'browser', child: Text('Open in browser')),
                 if (!_isMe) ...[
-                  PopupMenuItem(value: 'whitelist', child: Text(u.relation?.whitelisted ?? false ? 'Remove from whitelist' : 'Add to whitelist')),
-                  PopupMenuItem(value: 'blacklist', child: Text(u.relation?.blacklisted ?? false ? 'Remove from blacklist' : 'Blacklist')),
+                  PopupMenuItem(
+                    value: 'whitelist',
+                    child: Text(u.relation?.whitelisted ?? false ? 'Remove from whitelist' : 'Add to whitelist'),
+                  ),
+                  PopupMenuItem(
+                    value: 'blacklist',
+                    child: Text(u.relation?.blacklisted ?? false ? 'Remove from blacklist' : 'Blacklist'),
+                  ),
                 ],
               ],
             ),
@@ -130,17 +136,21 @@ class _ProfilePageState extends State<ProfilePage> {
           ? null
           : FloatingActionButton(
               heroTag: 'write-${u.info.id}',
-              tooltip: _isMe ? 'New post' : 'Write on ${u.info.username}\'s profile',
+              tooltip: _isMe ? 'New post' : "Write on ${u.info.username}'s profile",
               onPressed: _write,
               child: const Icon(Icons.edit),
             ),
       body: u == null
           ? (_error != null
-              ? EmptyState(icon: Icons.person_off_outlined, message: '$_error', onRetry: () {
-                  setState(() => _error = null);
-                  _load();
-                })
-              : const Center(child: CircularProgressIndicator()))
+                ? EmptyState(
+                    icon: Icons.person_off_outlined,
+                    message: '$_error',
+                    onRetry: () {
+                      setState(() => _error = null);
+                      _load();
+                    },
+                  )
+                : const Center(child: CircularProgressIndicator()))
           : PostList(
               key: ValueKey('user-${u.info.id}'),
               controller: _posts,
@@ -168,107 +178,152 @@ class _ProfilePageState extends State<ProfilePage> {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Stack(children: [
-              Avatar(info: u.info, size: 72),
-              if (u.online)
-                Positioned(
-                  right: 2,
-                  bottom: 2,
-                  child: Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: nc.good,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: theme.colorScheme.surface, width: 2),
-                    ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Stack(
+                  children: [
+                    Avatar(info: u.info, size: 72),
+                    if (u.online)
+                      Positioned(
+                        right: 2,
+                        bottom: 2,
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: nc.good,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: theme.colorScheme.surface, width: 2),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(u.info.username, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                      if (u.fullName.isNotEmpty) Text(u.fullName, style: TextStyle(color: nc.muted)),
+                      const SizedBox(height: 6),
+                      if (rel != null)
+                        Wrap(
+                          spacing: 14,
+                          children: [
+                            _count(
+                              '${rel.followers}',
+                              'followers',
+                              () => push<void>(context, PeoplePage.user(u.info, 'followers')),
+                            ),
+                            _count(
+                              '${rel.followings}',
+                              'following',
+                              () => push<void>(context, PeoplePage.user(u.info, 'following/users')),
+                            ),
+                            _count('', 'friends', () => push<void>(context, PeoplePage.user(u.info, 'friends'))),
+                          ],
+                        ),
+                    ],
                   ),
                 ),
-            ]),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(u.info.username, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                if (u.fullName.isNotEmpty) Text(u.fullName, style: TextStyle(color: nc.muted)),
-                const SizedBox(height: 6),
-                if (rel != null)
-                  Wrap(spacing: 14, children: [
-                    _count('${rel.followers}', 'followers', () => push(context, PeoplePage.user(u.info, 'followers'))),
-                    _count('${rel.followings}', 'following', () => push(context, PeoplePage.user(u.info, 'following/users'))),
-                    _count('', 'friends', () => push(context, PeoplePage.user(u.info, 'friends'))),
-                  ]),
-              ]),
+              ],
             ),
-          ]),
-          if (!_isMe && rel != null) ...[
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: rel.following
-                    ? OutlinedButton.icon(onPressed: _follow, icon: const Icon(Icons.check), label: const Text('Following'))
-                    : FilledButton.icon(onPressed: _follow, icon: const Icon(Icons.person_add_alt), label: const Text('Follow')),
+            if (!_isMe && rel != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: rel.following
+                        ? OutlinedButton.icon(
+                            onPressed: _follow,
+                            icon: const Icon(Icons.check),
+                            label: const Text('Following'),
+                          )
+                        : FilledButton.icon(
+                            onPressed: _follow,
+                            icon: const Icon(Icons.person_add_alt),
+                            label: const Text('Follow'),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => openConversation(context, u.info),
+                      icon: const Icon(Icons.mail_outline),
+                      label: const Text('Message'),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => openConversation(context, u.info),
-                  icon: const Icon(Icons.mail_outline),
-                  label: const Text('Message'),
+              if (rel.follower)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('Follows you', style: TextStyle(color: nc.muted, fontSize: 12.5)),
                 ),
+              if (rel.blacklisted)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('You blacklisted this user', style: TextStyle(color: nc.bad, fontSize: 12.5)),
+                ),
+            ],
+            if (u.biography.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              MessageView(u.biography, collapsedHeight: 200),
+            ],
+            for (final q in u.quotes) ...[
+              const SizedBox(height: 8),
+              Text(
+                '“${q.trim()}”',
+                style: TextStyle(fontStyle: FontStyle.italic, color: nc.muted),
               ),
-            ]),
-            if (rel.follower)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text('Follows you', style: TextStyle(color: nc.muted, fontSize: 12.5)),
+            ],
+            if (u.interests.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final i in u.interests)
+                    ActionChip(
+                      label: Text(i),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => openHashtag(context, i),
+                    ),
+                ],
               ),
-            if (rel.blacklisted)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text('You blacklisted this user', style: TextStyle(color: nc.bad, fontSize: 12.5)),
+            ],
+            if (u.contacts.isNotEmpty || u.birthday != null) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 4,
+                runSpacing: 0,
+                children: [
+                  for (final e in u.contacts.entries)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: nc.muted),
+                      onPressed: e.value.startsWith('http') ? () => openUrl(context, e.value) : null,
+                      icon: Icon(contactIcons[e.key] ?? Icons.link, size: 16),
+                      label: Text(
+                        e.value.replaceFirst(RegExp(r'^https?://(www\.)?'), ''),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  if (u.birthday != null)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: nc.muted),
+                      onPressed: null,
+                      icon: const Icon(Icons.cake_outlined, size: 16),
+                      label: Text('${u.birthday!.day}/${u.birthday!.month}/${u.birthday!.year}'),
+                    ),
+                ],
               ),
+            ],
           ],
-          if (u.biography.trim().isNotEmpty) ...[
-            const SizedBox(height: 12),
-            MessageView(u.biography, collapsedHeight: 200),
-          ],
-          for (final q in u.quotes) ...[
-            const SizedBox(height: 8),
-            Text('“${q.trim()}”', style: TextStyle(fontStyle: FontStyle.italic, color: nc.muted)),
-          ],
-          if (u.interests.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final i in u.interests)
-                ActionChip(
-                  label: Text(i),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => openHashtag(context, i),
-                ),
-            ]),
-          ],
-          if (u.contacts.isNotEmpty || u.birthday != null) ...[
-            const SizedBox(height: 10),
-            Wrap(spacing: 4, runSpacing: 0, children: [
-              for (final e in u.contacts.entries)
-                TextButton.icon(
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: nc.muted),
-                  onPressed: e.value.startsWith('http') ? () => openUrl(context, e.value) : null,
-                  icon: Icon(contactIcons[e.key] ?? Icons.link, size: 16),
-                  label: Text(e.value.replaceFirst(RegExp(r'^https?://(www\.)?'), ''), overflow: TextOverflow.ellipsis),
-                ),
-              if (u.birthday != null)
-                TextButton.icon(
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: nc.muted),
-                  onPressed: null,
-                  icon: const Icon(Icons.cake_outlined, size: 16),
-                  label: Text('${u.birthday!.day}/${u.birthday!.month}/${u.birthday!.year}'),
-                ),
-            ]),
-          ],
-        ]),
+        ),
       ),
     );
   }
@@ -278,10 +333,21 @@ class _ProfilePageState extends State<ProfilePage> {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Text.rich(TextSpan(children: [
-          if (n.isNotEmpty) TextSpan(text: '$n ', style: const TextStyle(fontWeight: FontWeight.w700)),
-          TextSpan(text: label, style: TextStyle(color: context.nc.muted)),
-        ])),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              if (n.isNotEmpty)
+                TextSpan(
+                  text: '$n ',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              TextSpan(
+                text: label,
+                style: TextStyle(color: context.nc.muted),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

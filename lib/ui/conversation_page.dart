@@ -1,22 +1,21 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/theme.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/message_view.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../nav.dart';
-import '../state/app_state.dart';
-import '../state/notification_center.dart';
-import '../theme.dart';
-import '../util.dart';
-import '../widgets/avatar.dart';
-import '../widgets/message_view.dart';
 
 /// The private conversation with another user.
 class ConversationPage extends StatefulWidget {
+  const new({super.key, required this.other});
   final Info other;
-  const ConversationPage({super.key, required this.other});
 
   @override
   State<ConversationPage> createState() => _ConversationPageState();
@@ -56,7 +55,7 @@ class _ConversationPageState extends State<ConversationPage> {
 
   Future<void> _loadNewest() async {
     try {
-      final latest = await api.conversation(widget.other.id, n: 30);
+      final latest = await api.conversation(widget.other.id);
       if (!mounted) return;
       setState(() {
         final known = _pms.map((p) => p.pmid).toSet();
@@ -66,8 +65,8 @@ class _ConversationPageState extends State<ConversationPage> {
         _loading = false;
         _error = null;
       });
-      _center.refresh();
-    } catch (e) {
+      unawaited(_center.refresh());
+    } on Object catch (e) {
       if (mounted) {
         setState(() {
           _error = e;
@@ -80,12 +79,14 @@ class _ConversationPageState extends State<ConversationPage> {
   Future<void> _loadOlder() async {
     if (_pms.isEmpty) return;
     try {
-      final older = await api.conversation(widget.other.id, older: _pms.last.pmid, n: 30);
-      setState(() {
-        _pms.addAll(older);
-        _hasOlder = older.length >= 30;
-      });
-    } catch (e) {
+      final older = await api.conversation(widget.other.id, older: _pms.last.pmid);
+      if (mounted) {
+        setState(() {
+          _pms.addAll(older);
+          _hasOlder = older.length >= 30;
+        });
+      }
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
@@ -98,7 +99,7 @@ class _ConversationPageState extends State<ConversationPage> {
       await api.sendPm(widget.other.id, text);
       _text.clear();
       await _loadNewest();
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -110,7 +111,7 @@ class _ConversationPageState extends State<ConversationPage> {
     try {
       await api.deleteConversation(widget.other.id);
       if (mounted) Navigator.of(context).pop();
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
@@ -119,8 +120,8 @@ class _ConversationPageState extends State<ConversationPage> {
     if (!await confirm(context, 'Delete this message?')) return;
     try {
       await api.deletePm(widget.other.id, pm.pmid);
-      setState(() => _pms.remove(pm));
-    } catch (e) {
+      if (mounted) setState(() => _pms.remove(pm));
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
@@ -133,11 +134,13 @@ class _ConversationPageState extends State<ConversationPage> {
         titleSpacing: 0,
         title: InkWell(
           onTap: () => openUser(context, widget.other.id),
-          child: Row(children: [
-            Avatar(info: widget.other, size: 34),
-            const SizedBox(width: 10),
-            Text(widget.other.username),
-          ]),
+          child: Row(
+            children: [
+              Avatar(info: widget.other, size: 34),
+              const SizedBox(width: 10),
+              Text(widget.other.username),
+            ],
+          ),
         ),
         actions: [
           PopupMenuButton<String>(
@@ -149,34 +152,42 @@ class _ConversationPageState extends State<ConversationPage> {
           ),
         ],
       ),
-      body: Column(children: [
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : (_error != null && _pms.isEmpty)
-                  ? EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _loadNewest)
-                  : _pms.isEmpty
-                      ? EmptyState(icon: Icons.waving_hand_outlined, message: 'Say hi to ${widget.other.username}!')
-                      : ListView.builder(
-                          reverse: true,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          itemCount: _pms.length + (_hasOlder ? 1 : 0),
-                          itemBuilder: (context, i) {
-                            if (i == _pms.length) {
-                              return Center(child: TextButton(onPressed: _loadOlder, child: const Text('Load older messages')));
-                            }
-                            final pm = _pms[i];
-                            final mine = pm.from.id == me;
-                            final newDay = i == _pms.length - 1 || !_sameDay(_pms[i + 1].time, pm.time);
-                            return Column(children: [
-                              if (newDay) _DayLabel(pm.time),
-                              _Bubble(pm: pm, mine: mine, onLongPress: pm.canDelete || mine ? () => _deletePm(pm) : null),
-                            ]);
-                          },
-                        ),
-        ),
-        _composer(),
-      ]),
+      body: Column(
+        children: [
+          Expanded(child: _messages(me)),
+          _composer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _messages(int me) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_pms.isEmpty) {
+      return _error != null
+          ? EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _loadNewest)
+          : EmptyState(icon: Icons.waving_hand_outlined, message: 'Say hi to ${widget.other.username}!');
+    }
+    return ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: _pms.length + (_hasOlder ? 1 : 0),
+      itemBuilder: (context, i) {
+        if (i == _pms.length) {
+          return Center(
+            child: TextButton(onPressed: _loadOlder, child: const Text('Load older messages')),
+          );
+        }
+        final pm = _pms[i];
+        final mine = pm.from.id == me;
+        final newDay = i == _pms.length - 1 || !_sameDay(_pms[i + 1].time, pm.time);
+        return Column(
+          children: [
+            if (newDay) _DayLabel(pm.time),
+            _Bubble(pm: pm, mine: mine, onLongPress: pm.canDelete || mine ? () => _deletePm(pm) : null),
+          ],
+        );
+      },
     );
   }
 
@@ -188,27 +199,32 @@ class _ConversationPageState extends State<ConversationPage> {
       child: SafeArea(
         top: false,
         child: Container(
-          decoration: BoxDecoration(border: Border(top: BorderSide(color: context.nc.border))),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: context.nc.border)),
+          ),
           padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Expanded(
-              child: TextField(
-                controller: _text,
-                minLines: 1,
-                maxLines: 6,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(hintText: 'Message', isDense: true),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  minLines: 1,
+                  maxLines: 6,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(hintText: 'Message', isDense: true),
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            IconButton.filled(
-              tooltip: 'Send',
-              onPressed: _sending ? null : _send,
-              icon: _sending
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.send, size: 20),
-            ),
-          ]),
+              const SizedBox(width: 4),
+              IconButton.filled(
+                tooltip: 'Send',
+                onPressed: _sending ? null : _send,
+                icon: _sending
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.send, size: 20),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -216,21 +232,21 @@ class _ConversationPageState extends State<ConversationPage> {
 }
 
 class _DayLabel extends StatelessWidget {
+  const new(this.day);
   final DateTime day;
-  const _DayLabel(this.day);
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text(fullTime(day).split(' ').take(3).join(' '), style: TextStyle(fontSize: 12, color: context.nc.muted)),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Text(fullTime(day).split(' ').take(3).join(' '), style: TextStyle(fontSize: 12, color: context.nc.muted)),
+  );
 }
 
 class _Bubble extends StatelessWidget {
+  const new({required this.pm, required this.mine, this.onLongPress});
   final Pm pm;
   final bool mine;
   final VoidCallback? onLongPress;
-  const _Bubble({required this.pm, required this.mine, this.onLongPress});
 
   @override
   Widget build(BuildContext context) {
@@ -254,14 +270,17 @@ class _Bubble extends StatelessWidget {
               bottomRight: Radius.circular(mine ? 4 : 14),
             ),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            MessageView(pm.message),
-            const SizedBox(height: 2),
-            Text(
-              '${shortTime(pm.time)}${mine && !pm.toRead ? ' · read' : ''}',
-              style: TextStyle(fontSize: 11, color: context.nc.muted),
-            ),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              MessageView(pm.message),
+              const SizedBox(height: 2),
+              Text(
+                '${shortTime(pm.time)}${mine && !pm.toRead ? ' · read' : ''}',
+                style: TextStyle(fontSize: 11, color: context.nc.muted),
+              ),
+            ],
+          ),
         ),
       ),
     );

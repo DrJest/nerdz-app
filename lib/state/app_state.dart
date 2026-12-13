@@ -1,24 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/auth.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import '../api/auth.dart';
-import '../api/client.dart';
-import '../api/models.dart';
-import '../config.dart';
 
 enum SessionStatus { starting, loggedOut, loggedIn }
 
 /// The session (who is logged in) and the preferences of the app.
 class AppState extends ChangeNotifier {
-  final NerdzApi api;
-  SessionStatus status = SessionStatus.starting;
-  UserProfile? me;
-  String? error;
-  bool busy = false;
-  ThemeMode themeMode = ThemeMode.dark;
-  bool notificationsEnabled = true;
-
-  AppState(this.api) {
+  new(this.api) {
     api.onUnauthorized = () {
       me = null;
       status = SessionStatus.loggedOut;
@@ -26,6 +17,14 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     };
   }
+
+  final NerdzApi api;
+  SessionStatus status = SessionStatus.starting;
+  UserProfile? me;
+  String? error;
+  bool busy = false;
+  ThemeMode themeMode = ThemeMode.dark;
+  bool notificationsEnabled = true;
 
   int get myId => me?.info.id ?? 0;
 
@@ -35,7 +34,9 @@ class AppState extends ChangeNotifier {
     notificationsEnabled = prefs.getBool('notifications') ?? true;
 
     if (Config.devAccessToken.isNotEmpty && !await api.restore()) {
-      await api.setTokens(Tokens(Config.devAccessToken, Config.devRefreshToken, DateTime.now().add(const Duration(minutes: 55))));
+      await api.setTokens(
+        Tokens(Config.devAccessToken, Config.devRefreshToken, DateTime.now().add(const Duration(minutes: 55))),
+      );
     }
     if (await api.restore()) {
       try {
@@ -43,7 +44,7 @@ class AppState extends ChangeNotifier {
         status = SessionStatus.loggedIn;
       } on UnauthorizedException {
         status = SessionStatus.loggedOut;
-      } catch (e) {
+      } on Object catch (e) {
         // offline: keep the session, the pages show the error and retry
         status = SessionStatus.loggedIn;
         error = '$e';
@@ -62,7 +63,7 @@ class AppState extends ChangeNotifier {
       await api.login();
       me = await api.me();
       status = SessionStatus.loggedIn;
-    } catch (e) {
+    } on Object catch (e) {
       final msg = '$e';
       // the user closed the browser
       error = msg.contains('CANCELED') || msg.contains('canceled') ? null : msg;
@@ -76,7 +77,7 @@ class AppState extends ChangeNotifier {
     try {
       me = await api.me();
       notifyListeners();
-    } catch (_) {}
+    } on Object catch (_) {}
   }
 
   Future<void> logout() async {
@@ -89,12 +90,12 @@ class AppState extends ChangeNotifier {
   Future<void> setThemeMode(ThemeMode mode) async {
     themeMode = mode;
     notifyListeners();
-    (await SharedPreferences.getInstance()).setString('theme', mode.name);
+    await (await SharedPreferences.getInstance()).setString('theme', mode.name);
   }
 
   Future<void> setNotificationsEnabled(bool enabled) async {
     notificationsEnabled = enabled;
     notifyListeners();
-    (await SharedPreferences.getInstance()).setBool('notifications', enabled);
+    await (await SharedPreferences.getInstance()).setBool('notifications', enabled);
   }
 }

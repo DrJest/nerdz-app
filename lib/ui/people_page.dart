@@ -1,28 +1,23 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../nav.dart';
-import '../util.dart';
-import '../widgets/avatar.dart';
 
 /// A list of users or projects: followers, following, friends, members.
 class PeoplePage extends StatefulWidget {
+  const new({super.key, required this.title, required this.load});
+
+  factory user(Info user, String what) =>
+      PeoplePage(title: '${user.username} · ${what.split('/').first}', load: (api) => api.userList(user.id, what));
+
+  factory project(Info project, String what) =>
+      PeoplePage(title: '${project.name} · $what', load: (api) => api.projectList(project.id, what));
+
   final String title;
   final Future<List<Info>> Function(NerdzApi api) load;
-
-  const PeoplePage({super.key, required this.title, required this.load});
-
-  factory PeoplePage.user(Info user, String what) => PeoplePage(
-        title: '${user.username} · ${what.split('/').first}',
-        load: (api) => api.userList(user.id, what),
-      );
-
-  factory PeoplePage.project(Info project, String what) => PeoplePage(
-        title: '${project.name} · $what',
-        load: (api) => api.projectList(project.id, what),
-      );
 
   @override
   State<PeoplePage> createState() => _PeoplePageState();
@@ -66,9 +61,9 @@ class _PeoplePageState extends State<PeoplePage> {
 }
 
 class InfoTile extends StatelessWidget {
+  const new({super.key, required this.info, this.subtitle});
   final Info info;
   final String? subtitle;
-  const InfoTile({super.key, required this.info, this.subtitle});
 
   @override
   Widget build(BuildContext context) {

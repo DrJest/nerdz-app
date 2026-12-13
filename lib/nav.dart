@@ -1,33 +1,32 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/config.dart';
+import 'package:nerdz/ui/conversation_page.dart';
+import 'package:nerdz/ui/post_page.dart';
+import 'package:nerdz/ui/profile_page.dart';
+import 'package:nerdz/ui/project_page.dart';
+import 'package:nerdz/ui/search_page.dart';
 import 'package:url_launcher/url_launcher.dart';
-
-import 'api/models.dart';
-import 'config.dart';
-import 'ui/conversation_page.dart';
-import 'ui/post_page.dart';
-import 'ui/profile_page.dart';
-import 'ui/project_page.dart';
-import 'ui/search_page.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
 Future<T?> push<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
 
-void openUser(BuildContext context, Object idOrName) => push(context, ProfilePage(id: idOrName));
+void openUser(BuildContext context, Object idOrName) => push<void>(context, ProfilePage(id: idOrName));
 
-void openProject(BuildContext context, Object idOrName) => push(context, ProjectPage(id: idOrName));
+void openProject(BuildContext context, Object idOrName) => push<void>(context, ProjectPage(id: idOrName));
 
 void openPost(BuildContext context, Post post, {bool focusComment = false}) =>
-    push(context, PostPage(post: post, focusComment: focusComment));
+    push<void>(context, PostPage(post: post, focusComment: focusComment));
 
 void openPostRef(BuildContext context, BoardType type, Object board, int pid) =>
-    push(context, PostPage.ref(type: type, board: board, pid: pid));
+    push<void>(context, PostPage.ref(type: type, board: board, pid: pid));
 
-void openHashtag(BuildContext context, String tag) => push(context, SearchPage(initialQuery: '#$tag'));
+void openHashtag(BuildContext context, String tag) => push<void>(context, SearchPage(initialQuery: '#$tag'));
 
-void openConversation(BuildContext context, Info user) => push(context, ConversationPage(other: user));
+void openConversation(BuildContext context, Info user) => push<void>(context, ConversationPage(other: user));
 
 /// NERDZ links are opened in the app: /user. /user.12 /project: /project:12
 bool _openInternal(BuildContext context, Uri uri) {
@@ -71,7 +70,7 @@ String webUrlOf(Post p) {
 String webUrlOfBoard(Info info) => '${Config.siteUrl}/${Uri.encodeComponent(info.handle)}${info.isProject ? ':' : '.'}';
 
 void openImage(BuildContext context, String url) {
-  push(
+  push<void>(
     context,
     Scaffold(
       backgroundColor: Colors.black,
@@ -82,7 +81,9 @@ void openImage(BuildContext context, String url) {
       ),
       body: InteractiveViewer(
         maxScale: 6,
-        child: Center(child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain)),
+        child: Center(
+          child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain),
+        ),
       ),
     ),
   );

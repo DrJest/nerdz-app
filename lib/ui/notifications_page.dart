@@ -1,19 +1,18 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/theme.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../nav.dart';
-import '../state/notification_center.dart';
-import '../theme.dart';
-import '../util.dart';
-import '../widgets/avatar.dart';
 
 /// The notifications: comments, posts on the profile, mentions, followers, projects.
 class NotificationsPage extends StatefulWidget {
-  const NotificationsPage({super.key});
+  const new({super.key});
 
   @override
   State<NotificationsPage> createState() => _NotificationsPageState();
@@ -59,13 +58,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
       _error = null;
     });
     try {
-      final page = await api.notifications(before: _items.isEmpty ? null : _items.last.time, n: 30);
+      final page = await api.notifications(before: _items.isEmpty ? null : _items.last.time);
       if (!mounted) return;
       setState(() {
         _items.addAll(page);
         _done = page.length < 30;
       });
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -82,7 +81,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           i.read = true;
         }
       });
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
@@ -106,7 +105,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
   String _text(NotificationItem n) {
     final who = n.others.isEmpty
         ? n.fromName
-        : (n.others.length == 1 ? '${n.fromName} and ${n.others.first}' : '${n.fromName} and ${n.others.length} others');
+        : (n.others.length == 1
+              ? '${n.fromName} and ${n.others.first}'
+              : '${n.fromName} and ${n.others.length} others');
     final where = '${n.boardName}${n.boardType == BoardType.project ? ':' : '.'}${n.pid}';
     switch (n.type) {
       case 'user_comment' || 'project_comment':
@@ -131,13 +132,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   IconData _icon(String type) => switch (type) {
-        'user_comment' || 'project_comment' => Icons.chat_bubble_outline,
-        'user_post' || 'project_post' => Icons.article_outlined,
-        'follower' || 'project_follower' => Icons.person_add_alt,
-        'project_member' || 'project_owner' => Icons.folder_shared_outlined,
-        'user_mention' || 'project_mention' => Icons.alternate_email,
-        _ => Icons.notifications_none,
-      };
+    'user_comment' || 'project_comment' => Icons.chat_bubble_outline,
+    'user_post' || 'project_post' => Icons.article_outlined,
+    'follower' || 'project_follower' => Icons.person_add_alt,
+    'project_member' || 'project_owner' => Icons.folder_shared_outlined,
+    'user_mention' || 'project_mention' => Icons.alternate_email,
+    _ => Icons.notifications_none,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -157,12 +158,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: _items.isEmpty && !_loading
-            ? ListView(children: [
-                const SizedBox(height: 120),
-                _error != null
-                    ? EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _refresh)
-                    : const EmptyState(icon: Icons.notifications_none, message: 'No notifications'),
-              ])
+            ? ListView(
+                children: [
+                  const SizedBox(height: 120),
+                  if (_error != null)
+                    EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _refresh)
+                  else
+                    const EmptyState(icon: Icons.notifications_none, message: 'No notifications'),
+                ],
+              )
             : ListView.separated(
                 controller: _scroll,
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -171,28 +175,45 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 itemBuilder: (context, i) {
                   if (i == _items.length) {
                     return _loading
-                        ? const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
+                        ? const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
                         : const SizedBox(height: 40);
                   }
                   final n = _items[i];
                   final from = n.fromId == null
                       ? null
-                      : Info(id: n.fromId!, name: '', username: n.fromName, website: '', image: '', closed: false, type: BoardType.user);
+                      : Info(
+                          id: n.fromId!,
+                          name: '',
+                          username: n.fromName,
+                          website: '',
+                          image: '',
+                          closed: false,
+                          type: BoardType.user,
+                        );
                   return Material(
                     color: n.read ? Colors.transparent : Theme.of(context).colorScheme.primary.withValues(alpha: .07),
                     child: ListTile(
-                      leading: Stack(clipBehavior: Clip.none, children: [
-                        Avatar(info: from, label: n.boardName, size: 40),
-                        Positioned(
-                          right: -4,
-                          bottom: -4,
-                          child: Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, shape: BoxShape.circle),
-                            child: Icon(_icon(n.type), size: 13, color: Theme.of(context).colorScheme.primary),
+                      leading: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Avatar(info: from, label: n.boardName, size: 40),
+                          Positioned(
+                            right: -4,
+                            bottom: -4,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.surface,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(_icon(n.type), size: 13, color: Theme.of(context).colorScheme.primary),
+                            ),
                           ),
-                        ),
-                      ]),
+                        ],
+                      ),
                       title: Text(_text(n), style: TextStyle(fontWeight: n.read ? FontWeight.normal : FontWeight.w600)),
                       subtitle: Text(shortTime(n.time), style: TextStyle(color: nc.muted, fontSize: 12)),
                       onTap: () => _open(n),

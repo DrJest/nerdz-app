@@ -7,20 +7,66 @@
 
 /// Tags that have a closing tag.
 const pairedTags = {
-  'b', 'i', 'u', 'del', 's', 'cur', 'small', 'big', 'url', 'img', 'quote', 'commentquote', 'spoiler',
-  'user', 'project', 'wiki', 'list', 'code', 'c', 'm', 'math', 'yt', 'youtube', 'video', 'twitter',
-  'music', 'gist', 'sup', 'sub', 'center', 'right', 'left', 'hide', 'n',
+  'b',
+  'i',
+  'u',
+  'del',
+  's',
+  'cur',
+  'small',
+  'big',
+  'url',
+  'img',
+  'quote',
+  'commentquote',
+  'spoiler',
+  'user',
+  'project',
+  'wiki',
+  'list',
+  'code',
+  'c',
+  'm',
+  'math',
+  'yt',
+  'youtube',
+  'video',
+  'twitter',
+  'music',
+  'gist',
+  'sup',
+  'sub',
+  'center',
+  'right',
+  'left',
+  'hide',
+  'n',
 };
 
 /// Tags without a closing tag.
 const singleTags = {'hr', 'wat', '*'};
 
 /// Tags whose content is kept verbatim.
-const rawTags = {'code', 'c', 'm', 'math', 'url', 'img', 'yt', 'youtube', 'video', 'twitter', 'music', 'gist', 'user', 'project'};
+const rawTags = {
+  'code',
+  'c',
+  'm',
+  'math',
+  'url',
+  'img',
+  'yt',
+  'youtube',
+  'video',
+  'twitter',
+  'music',
+  'gist',
+  'user',
+  'project',
+};
 
 String unescapeHtml(String s) {
   if (!s.contains('&')) return s;
-  return s.replaceAllMapped(RegExp(r'&(#x?[0-9a-fA-F]+|[a-zA-Z]+);'), (m) {
+  return s.replaceAllMapped(RegExp('&(#x?[0-9a-fA-F]+|[a-zA-Z]+);'), (m) {
     final e = m[1]!;
     switch (e) {
       case 'lt':
@@ -47,21 +93,21 @@ String unescapeHtml(String s) {
 }
 
 abstract class BBNode {
-  const BBNode();
+  const new();
 }
 
 class BBText extends BBNode {
+  const new(this.text);
   final String text;
-  const BBText(this.text);
   @override
   String toString() => 'Text(${text.replaceAll('\n', r'\n')})';
 }
 
 class BBTag extends BBNode {
+  new(this.name, this.arg, [List<BBNode>? children]) : children = children ?? [];
   final String name;
   final String? arg;
   final List<BBNode> children;
-  BBTag(this.name, this.arg, [List<BBNode>? children]) : children = children ?? [];
 
   /// The text of the children, without tags (used by the raw tags).
   String get text => children.map((c) => c is BBText ? c.text : (c as BBTag).raw).join();
@@ -98,7 +144,7 @@ List<BBNode> parseBBCode(String escaped) {
     if (t.isEmpty) return;
     final children = stack.last.children;
     if (children.isNotEmpty && children.last is BBText) {
-      children[children.length - 1] = BBText((children.last as BBText).text + t);
+      children.last = BBText((children.last as BBText).text + t);
     } else {
       children.add(BBText(t));
     }
@@ -259,7 +305,10 @@ String? youtubeId(String url) {
 }
 
 /// Matches URLs and hashtags in plain text.
-final linkOrHashtag = RegExp(r'(https?://[^\s<>\[\]"]+[^\s<>\[\]".,;:!?)\x27])|(?<![\w&#])#([\p{L}\p{N}_]{1,44})', unicode: true);
+final linkOrHashtag = RegExp(
+  r'(https?://[^\s<>\[\]"]+[^\s<>\[\]".,;:!?)\x27])|(?<![\w&#])#([\p{L}\p{N}_]{1,44})',
+  unicode: true,
+);
 
 /// Escapes text like the website does before saving (used for the preview).
 String escapeHtml(String s) => s

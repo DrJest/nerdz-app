@@ -8,19 +8,18 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:workmanager/workmanager.dart';
 
-import '../api/client.dart';
-import '../api/models.dart';
-import '../bbcode/bbcode.dart';
-import '../config.dart';
-
 /// A real time event received from /stream/me/notifications.
 class LiveEvent {
+  new(this.data);
   final Map<String, dynamic> data;
-  LiveEvent(this.data);
 
   String get type => '${data['type'] ?? ''}';
   String get username => '${data['username'] ?? ''}';
@@ -59,7 +58,7 @@ class LiveEvent {
 
 /// Where a notification leads.
 sealed class NotificationTarget {
-  const NotificationTarget();
+  const new();
 
   static NotificationTarget? fromData(Map<String, dynamic> d) {
     final e = LiveEvent(d);
@@ -82,29 +81,29 @@ sealed class NotificationTarget {
 }
 
 class ConversationTarget extends NotificationTarget {
+  const new(this.username);
   final String username;
-  const ConversationTarget(this.username);
 }
 
 class PostTarget extends NotificationTarget {
+  const new(this.type, this.board, this.pid);
   final BoardType type;
   final String board;
   final int pid;
-  const PostTarget(this.type, this.board, this.pid);
 }
 
 class UserTarget extends NotificationTarget {
+  const new(this.username);
   final String username;
-  const UserTarget(this.username);
 }
 
 class ProjectTarget extends NotificationTarget {
+  const new(this.name);
   final String name;
-  const ProjectTarget(this.name);
 }
 
 class NotificationsTarget extends NotificationTarget {
-  const NotificationsTarget();
+  const new();
 }
 
 const _channelId = 'nerdz';
@@ -118,7 +117,11 @@ bool get _mobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 Future<void> _initLocal(void Function(NotificationResponse)? onTap) async {
   const settings = InitializationSettings(
     android: AndroidInitializationSettings('@drawable/ic_stat_nerdz'),
-    iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
+    iOS: DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    ),
     linux: LinuxInitializationSettings(defaultActionName: 'Open'),
   );
   await _local.initialize(settings: settings, onDidReceiveNotificationResponse: onTap);
@@ -140,7 +143,7 @@ Future<void> _show(int id, String title, String body, Map<String, dynamic> paylo
   );
   try {
     await _local.show(id: id, title: title, body: body, notificationDetails: details, payload: jsonEncode(payload));
-  } catch (e) {
+  } on Object catch (e) {
     // e.g. no notification server, or rate limited by it: the in-app badges still update
     debugPrint('notification not shown: $e');
   }
@@ -159,7 +162,7 @@ void backgroundDispatcher() {
       if (!await api.restore()) return true;
       await _initLocal(null);
       await NotificationCenter.showNewSince(api, prefs);
-    } catch (_) {
+    } on Object catch (_) {
       // retried at the next run
     }
     return true;
@@ -168,12 +171,14 @@ void backgroundDispatcher() {
 
 /// Counters, real time events and system notifications.
 class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
+  new(this.api);
+
   final NerdzApi api;
   Counts counts = const Counts(0, 0);
   final _events = StreamController<LiveEvent>.broadcast();
   final _taps = StreamController<NotificationTarget>.broadcast();
   WebSocketChannel? _ws;
-  StreamSubscription? _wsSub;
+  StreamSubscription<dynamic>? _wsSub;
   Timer? _reconnect;
   Timer? _poll;
   int _attempt = 0;
@@ -191,10 +196,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   /// projects (lower case). Its comments are shown live, without a notification.
   String? openPost;
 
-  static String postKey(bool project, String board, int pid) =>
-      '${board.toLowerCase()}${project ? ':' : '.'}$pid';
-
-  NotificationCenter(this.api);
+  static String postKey(bool project, String board, int pid) => '${board.toLowerCase()}${project ? ':' : '.'}$pid';
 
   Stream<LiveEvent> get events => _events.stream;
 
@@ -222,7 +224,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     await refresh();
-    _connect();
+    unawaited(_connect());
     // a safety net if the websocket is down
     _poll = Timer.periodic(const Duration(minutes: 2), (_) => refresh());
     if (enabled) await _enableSystemNotifications();
@@ -241,7 +243,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     if (token != null) {
       try {
         await api.unregisterDevice(token);
-      } catch (_) {}
+      } on Object catch (_) {}
       _pushToken = null;
     }
     counts = const Counts(0, 0);
@@ -257,7 +259,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       if (_pushToken != null) {
         try {
           await api.unregisterDevice(_pushToken!);
-        } catch (_) {}
+        } on Object catch (_) {}
         _pushToken = null;
       }
     }
@@ -270,9 +272,11 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
           ?.requestNotificationsPermission();
     } else if (Platform.isIOS) {
-      await _local
-          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
-          ?.requestPermissions(alert: true, badge: true, sound: true);
+      await _local.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()?.requestPermissions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
     }
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getDouble(_lastSeenKey) == null) {
@@ -313,6 +317,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
         _pushToken = token;
         await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
       }
+      // Registration tokens, see getToken above.
       // ignore: deprecated_member_use
       messaging.onTokenRefresh.listen((t) async {
         _pushToken = t;
@@ -321,7 +326,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       FirebaseMessaging.onMessageOpenedApp.listen((m) => _openData(m.data));
       final initial = await messaging.getInitialMessage();
       if (initial != null) Future.delayed(const Duration(milliseconds: 600), () => _openData(initial.data));
-    } catch (e) {
+    } on Object catch (e) {
       debugPrint('push notifications unavailable: $e');
     }
   }
@@ -330,7 +335,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     if (payload == null) return;
     try {
       _openData(jsonDecode(payload) as Map<String, dynamic>);
-    } catch (_) {}
+    } on Object catch (_) {}
   }
 
   void _openData(Map<String, dynamic> data) {
@@ -342,7 +347,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     try {
       counts = await api.counts();
       notifyListeners();
-    } catch (_) {}
+    } on Object catch (_) {}
   }
 
   void setCounts(Counts c) {
@@ -351,7 +356,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Opens the live stream: only one connection at a time.
-  void _connect() async {
+  Future<void> _connect() async {
     if (!_running || _connecting || _ws != null) return;
     _connecting = true;
     _reconnect?.cancel();
@@ -368,8 +373,8 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       _wsSub = ws.stream.listen(_onMessage, onDone: _scheduleReconnect, onError: (_) => _scheduleReconnect());
       // events lost while disconnected
-      refresh();
-    } catch (_) {
+      unawaited(refresh());
+    } on Object catch (_) {
       _connecting = false;
       _scheduleReconnect();
     } finally {
@@ -405,7 +410,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       if (!_foreground && Config.pushEnabled && _pushToken != null) return;
       final (title, body) = event.describe();
       _show(_nextId++, title, body, data);
-    } catch (_) {}
+    } on Object catch (_) {}
   }
 
   /// Events seen live are not shown again by the background check.
@@ -450,7 +455,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     final me = await api.me();
     for (final c in conversations) {
       final ts = c.time.millisecondsSinceEpoch / 1000;
-      if (!c.unread(me.info.id) || ts <= lastSeen) continue;
+      if (!c.unread || ts <= lastSeen) continue;
       newest = max(newest, ts);
       final data = {'type': 'pm', 'username': c.other(me.info.id).username, 'message': c.lastMessage};
       final (title, body) = LiveEvent(data).describe();
@@ -467,4 +472,3 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     super.dispose();
   }
 }
-

@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../api/models.dart';
-import '../util.dart';
-import 'post_card.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/post_card.dart';
 
 /// Loads the page of posts that follows [current] (empty: the first page).
 typedef PostLoader = Future<List<Post>> Function(List<Post> current);
@@ -18,13 +18,7 @@ class PostListController {
 
 /// An infinite list of posts with pull to refresh.
 class PostList extends StatefulWidget {
-  final PostLoader loader;
-  final PostListController? controller;
-  final Widget? header;
-  final String emptyMessage;
-  final IconData emptyIcon;
-
-  const PostList({
+  const new({
     super.key,
     required this.loader,
     this.controller,
@@ -32,6 +26,12 @@ class PostList extends StatefulWidget {
     this.emptyMessage = 'Nothing here yet',
     this.emptyIcon = Icons.forum_outlined,
   });
+
+  final PostLoader loader;
+  final PostListController? controller;
+  final Widget? header;
+  final String emptyMessage;
+  final IconData emptyIcon;
 
   @override
   State<PostList> createState() => _PostListState();
@@ -81,7 +81,7 @@ class _PostListState extends State<PostList> {
         _posts.addAll(page.where((p) => !seen.contains('${p.type}${p.hpid}')));
         _done = page.isEmpty;
       });
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -111,7 +111,10 @@ class _PostListState extends State<PostList> {
     if (_error != null) {
       footer = EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _more);
     } else if (_loading) {
-      footer = const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
+      footer = const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
     } else if (_posts.isEmpty) {
       footer = EmptyState(icon: widget.emptyIcon, message: widget.emptyMessage);
     } else {
@@ -141,4 +144,5 @@ class _PostListState extends State<PostList> {
 }
 
 /// Loader for the lists paginated with the last post (home, boards, search).
-PostLoader olderLoader(Future<List<Post>> Function(Post? older) f) => (current) => f(current.isEmpty ? null : current.last);
+PostLoader olderLoader(Future<List<Post>> Function(Post? older) f) =>
+    (current) => f(current.isEmpty ? null : current.last);

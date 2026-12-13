@@ -77,9 +77,19 @@ On the Linux desktop the OAuth redirect to a custom scheme cannot reach the app.
 
 From the Android emulator the host is `10.0.2.2`. Debug builds allow plain HTTP to it and to `*.local.nerdz.eu`.
 
+### Code quality
+
+`tool/check.sh` runs every check, and CI (`.github/workflows/ci.yml`) runs the same script before it builds for Android and iOS:
+
+- **Format**: `dart format`, 120 columns (`formatter` in `analysis_options.yaml`).
+- **Analyzer**: the [very_good_analysis](https://pub.dev/packages/very_good_analysis) rules plus strict casts, inference and raw types. Infos fail the check too, and a future that is neither awaited nor wrapped in `unawaited()` is an error.
+- **[dart_code_linter](https://pub.dev/packages/dart_code_linter)**: limits on complexity, nesting and function size; Flutter rules such as `use-setstate-synchronously`; unused code, unused files and nullable parameters that are never null.
+- **Tests**: `flutter test --coverage`, which writes `coverage/lcov.info`.
+
 ```sh
-flutter analyze
-flutter test
+tool/check.sh          # all checks
+tool/check.sh --fix    # apply dart fix and the formatter first
+tool/check.sh --build  # also build the Android debug APK
 ```
 
 ## Production

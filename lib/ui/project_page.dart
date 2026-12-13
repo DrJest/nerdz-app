@@ -1,23 +1,23 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/composer_page.dart';
+import 'package:nerdz/ui/people_page.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../api/client.dart';
-import '../api/models.dart';
-import '../nav.dart';
-import '../theme.dart';
-import '../util.dart';
-import '../widgets/avatar.dart';
-import '../widgets/message_view.dart';
-import '../widgets/post_list.dart';
-import 'composer_page.dart';
-import 'people_page.dart';
-
 /// A project: information and posts.
 class ProjectPage extends StatefulWidget {
+  const new({super.key, required this.id});
+
   /// Numeric id or name.
   final Object id;
-  const ProjectPage({super.key, required this.id});
 
   @override
   State<ProjectPage> createState() => _ProjectPageState();
@@ -40,7 +40,7 @@ class _ProjectPageState extends State<ProjectPage> {
     try {
       final p = await api.project(widget.id);
       if (mounted) setState(() => _project = p);
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
@@ -50,7 +50,7 @@ class _ProjectPageState extends State<ProjectPage> {
     try {
       await api.followProject(p.info.id, !(p.details?.following ?? false));
       await _load();
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
@@ -87,15 +87,24 @@ class _ProjectPageState extends State<ProjectPage> {
         ],
       ),
       floatingActionButton: _canWrite
-          ? FloatingActionButton(heroTag: 'project-${p!.info.id}', tooltip: 'New post', onPressed: _write, child: const Icon(Icons.edit))
+          ? FloatingActionButton(
+              heroTag: 'project-${p!.info.id}',
+              tooltip: 'New post',
+              onPressed: _write,
+              child: const Icon(Icons.edit),
+            )
           : null,
       body: p == null
           ? (_error != null
-              ? EmptyState(icon: Icons.folder_off_outlined, message: '$_error', onRetry: () {
-                  setState(() => _error = null);
-                  _load();
-                })
-              : const Center(child: CircularProgressIndicator()))
+                ? EmptyState(
+                    icon: Icons.folder_off_outlined,
+                    message: '$_error',
+                    onRetry: () {
+                      setState(() => _error = null);
+                      _load();
+                    },
+                  )
+                : const Center(child: CircularProgressIndicator()))
           : PostList(
               key: ValueKey('project-${p.info.id}'),
               controller: _posts,
@@ -113,68 +122,85 @@ class _ProjectPageState extends State<ProjectPage> {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Avatar(info: p.info, url: d?.photo.isNotEmpty ?? false ? d!.photo : null, size: 64),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.info.name, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                if (p.info.owner != null)
-                  InkWell(
-                    onTap: () => openUser(context, p.info.owner!.id),
-                    child: Text('by ${p.info.owner!.username}', style: TextStyle(color: nc.muted)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Avatar(info: p.info, url: d?.photo.isNotEmpty ?? false ? d!.photo : null, size: 64),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(p.info.name, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                      if (p.info.owner != null)
+                        InkWell(
+                          onTap: () => openUser(context, p.info.owner!.id),
+                          child: Text('by ${p.info.owner!.username}', style: TextStyle(color: nc.muted)),
+                        ),
+                      if (d != null)
+                        Wrap(
+                          spacing: 14,
+                          children: [
+                            InkWell(
+                              onTap: () => push<void>(context, PeoplePage.project(p.info, 'members')),
+                              child: Text('${d.members} members', style: TextStyle(color: nc.muted)),
+                            ),
+                            InkWell(
+                              onTap: () => push<void>(context, PeoplePage.project(p.info, 'followers')),
+                              child: Text('${d.followers} followers', style: TextStyle(color: nc.muted)),
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
-                if (d != null)
-                  Wrap(spacing: 14, children: [
-                    InkWell(
-                      onTap: () => push(context, PeoplePage.project(p.info, 'members')),
-                      child: Text('${d.members} members', style: TextStyle(color: nc.muted)),
-                    ),
-                    InkWell(
-                      onTap: () => push(context, PeoplePage.project(p.info, 'followers')),
-                      child: Text('${d.followers} followers', style: TextStyle(color: nc.muted)),
-                    ),
-                  ]),
-              ]),
+                ),
+              ],
             ),
-          ]),
-          if (d != null) ...[
-            const SizedBox(height: 12),
-            if (!d.owner)
-              d.following
-                  ? OutlinedButton.icon(onPressed: _follow, icon: const Icon(Icons.check), label: const Text('Following'))
-                  : FilledButton.icon(onPressed: _follow, icon: const Icon(Icons.add), label: const Text('Follow')),
-            if (d.owner) Text('You own this project', style: TextStyle(color: nc.muted)),
-            if (!d.owner && d.member) Text('You are a member', style: TextStyle(color: nc.muted)),
-            if (d.description.trim().isNotEmpty) ...[
+            if (d != null) ...[
               const SizedBox(height: 12),
-              MessageView(d.description, collapsedHeight: 200),
-            ],
-            if (d.goal.trim().isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text('Goal', style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600)),
-              MessageView(d.goal),
-            ],
-            if (d.website.isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => openUrl(context, d.website),
-                  icon: const Icon(Icons.public, size: 16),
-                  label: Text(d.website),
+              if (!d.owner && d.following)
+                OutlinedButton.icon(onPressed: _follow, icon: const Icon(Icons.check), label: const Text('Following'))
+              else if (!d.owner)
+                FilledButton.icon(onPressed: _follow, icon: const Icon(Icons.add), label: const Text('Follow')),
+              if (d.owner) Text('You own this project', style: TextStyle(color: nc.muted)),
+              if (!d.owner && d.member) Text('You are a member', style: TextStyle(color: nc.muted)),
+              if (d.description.trim().isNotEmpty) ...[
+                const SizedBox(height: 12),
+                MessageView(d.description, collapsedHeight: 200),
+              ],
+              if (d.goal.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Goal',
+                  style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600),
+                ),
+                MessageView(d.goal),
+              ],
+              if (d.website.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => openUrl(context, d.website),
+                    icon: const Icon(Icons.public, size: 16),
+                    label: Text(d.website),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    if (d.open) const Chip(label: Text('Open to everyone'), visualDensity: VisualDensity.compact),
+                    if (!d.visible) const Chip(label: Text('Hidden'), visualDensity: VisualDensity.compact),
+                    if (d.private) const Chip(label: Text('Private'), visualDensity: VisualDensity.compact),
+                  ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(spacing: 6, children: [
-                if (d.open) const Chip(label: Text('Open to everyone'), visualDensity: VisualDensity.compact),
-                if (!d.visible) const Chip(label: Text('Hidden'), visualDensity: VisualDensity.compact),
-                if (d.private) const Chip(label: Text('Private'), visualDensity: VisualDensity.compact),
-              ]),
-            ),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }

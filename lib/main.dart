@@ -1,13 +1,14 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
+import 'dart:async';
 
-import 'api/client.dart';
-import 'nav.dart';
-import 'state/app_state.dart';
-import 'state/notification_center.dart';
-import 'theme.dart';
-import 'ui/login_page.dart';
-import 'ui/shell.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/login_page.dart';
+import 'package:nerdz/ui/shell.dart';
+import 'package:provider/provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,19 +16,21 @@ Future<void> main() async {
   final api = NerdzApi();
   final app = AppState(api);
   final center = NotificationCenter(api);
-  app.start();
-  runApp(MultiProvider(
-    providers: [
-      Provider<NerdzApi>.value(value: api),
-      ChangeNotifierProvider<AppState>.value(value: app),
-      ChangeNotifierProvider<NotificationCenter>.value(value: center),
-    ],
-    child: const NerdzApp(),
-  ));
+  unawaited(app.start());
+  runApp(
+    MultiProvider(
+      providers: [
+        Provider<NerdzApi>.value(value: api),
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider<NotificationCenter>.value(value: center),
+      ],
+      child: const NerdzApp(),
+    ),
+  );
 }
 
 class NerdzApp extends StatelessWidget {
-  const NerdzApp({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {

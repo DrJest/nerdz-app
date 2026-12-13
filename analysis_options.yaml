@@ -1,13 +1,15 @@
-# This file configures the analyzer, which statically analyzes Dart code to
-# check for errors, warnings, and lints.
+# Static analysis of the NERDZ app.
 #
-# The issues identified by the analyzer are surfaced in the UI of Dart-enabled
-# IDEs (https://dart.dev/tools#ides-and-editors). The analyzer can also be
-# invoked from the command line by running `flutter analyze`.
+# - very_good_analysis: a strict superset of flutter_lints (the lint rules used at
+#   Very Good Ventures), updated with every Dart release.
+# - dart_code_linter: code metrics (complexity, size) and unused code/files checks,
+#   run by tool/check.sh.
+#
+# `tool/check.sh` runs every check, locally and in CI.
+include: package:very_good_analysis/analysis_options.yaml
 
-# The following line activates a set of recommended lints for Flutter apps,
-# packages, and plugins designed to encourage good coding practices.
-include: package:flutter_lints/flutter.yaml
+formatter:
+  page_width: 120
 
 analyzer:
   exclude:
@@ -15,21 +17,54 @@ analyzer:
     - android/**
     - ios/**
     - linux/**
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  errors:
+    # treat these as errors: they are bugs
+    unawaited_futures: error
+    missing_return: error
+    missing_required_param: error
 
 linter:
-  # The lint rules applied to this project can be customized in the
-  # section below to disable rules from the `package:flutter_lints/flutter.yaml`
-  # included above or to enable additional rules. A list of all available lints
-  # and their documentation is published at https://dart.dev/lints.
-  #
-  # Instead of disabling a lint rule for the entire project in the
-  # section below, it can also be suppressed for a single line of code
-  # or a specific dart file by using the `// ignore: name_of_lint` and
-  # `// ignore_for_file: name_of_lint` syntax on the line or in the file
-  # producing the lint.
   rules:
-    # avoid_print: false  # Uncomment to disable the `avoid_print` rule
-    # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
+    # an app, not a published package: no API docs required on every public member
+    public_member_api_docs: false
+    # 120 columns, like the formatter
+    lines_longer_than_80_chars: false
+    # Widget callbacks (initState, listeners, timers) start loads they can't await; inside
+    # async functions unawaited_futures (an error, above) still requires await or unawaited().
+    discarded_futures: false
 
-# Additional information about this file can be found at
-# https://dart.dev/guides/language/analysis-options
+dart_code_linter:
+  # Ceilings: complexity and size can't grow past the largest functions of today
+  # (the BBCode renderer's tag switch, the profile header); lower them as code is split.
+  metrics:
+    cyclomatic-complexity: 35
+    maximum-nesting-level: 5
+    number-of-parameters: 6
+    source-lines-of-code: 170
+  metrics-exclude:
+    - test/**
+  rules:
+    - avoid-unnecessary-setstate
+    - avoid-unnecessary-type-casts
+    - avoid-unrelated-type-assertions
+    - avoid-unused-parameters
+    - avoid-redundant-async
+    - avoid-collection-methods-with-unrelated-types
+    - avoid-duplicate-exports
+    - avoid-global-state
+    - avoid-nested-conditional-expressions:
+        acceptable-level: 2
+    - no-boolean-literal-compare
+    # no-empty-block: off, it flags `setState(() {})`; the analyzer has empty_catches
+    - no-equal-then-else
+    - prefer-correct-type-name:
+        min-length: 2
+    - prefer-first
+    - prefer-last
+    - prefer-immediate-return
+    - always-remove-listener
+    - use-setstate-synchronously

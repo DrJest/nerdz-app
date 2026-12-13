@@ -3,16 +3,16 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/state/notification_center.dart';
 
 Map<String, dynamic> _info(int id, String username, {String type = 'user'}) => {
-      'id': id,
-      'owner': null,
-      'name': username,
-      'username': username,
-      'website': '',
-      'image': 'https://www.gravatar.com/avatar/abc',
-      'closed': false,
-      'type': type,
-      'board': 'https://www.nerdz.eu/$username.',
-    };
+  'id': id,
+  'owner': null,
+  'name': username,
+  'username': username,
+  'website': '',
+  'image': 'https://www.gravatar.com/avatar/abc',
+  'closed': false,
+  'type': type,
+  'board': 'https://www.nerdz.eu/$username.',
+};
 
 void main() {
   test('post from the API JSON', () {
@@ -57,7 +57,7 @@ void main() {
     });
     expect(c.other(1).username, 'grace');
     expect(c.other(7).username, 'tester');
-    expect(c.unread(1), isTrue);
+    expect(c.unread, isTrue);
   });
 
   test('avatar size and identicon fallback', () {
@@ -69,15 +69,24 @@ void main() {
 
   group('live events', () {
     test('comment text and target', () {
-      final data = {'type': 'project_comment', 'username': 'ada', 'project': 'compilers', 'pid': '1', 'message': 'nice [b]one[/b]'};
+      final data = {
+        'type': 'project_comment',
+        'username': 'ada',
+        'project': 'compilers',
+        'pid': '1',
+        'message': 'nice [b]one[/b]',
+      };
       final (title, body) = LiveEvent(data).describe();
       expect(title, 'ada commented in compilers');
       expect(body, 'nice one');
       final t = NotificationTarget.fromData(data);
-      expect(t, isA<PostTarget>());
-      expect((t as PostTarget).type, BoardType.project);
-      expect(t.board, 'compilers');
-      expect(t.pid, 1);
+      expect(
+        t,
+        isA<PostTarget>()
+            .having((p) => p.type, 'type', BoardType.project)
+            .having((p) => p.board, 'board', 'compilers')
+            .having((p) => p.pid, 'pid', 1),
+      );
     });
 
     test('a private message opens the conversation', () {

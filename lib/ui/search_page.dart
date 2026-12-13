@@ -1,20 +1,19 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/ui/people_page.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../bbcode/bbcode.dart';
-import '../util.dart';
-import '../widgets/post_list.dart';
-import 'people_page.dart';
 
 /// Search users, projects and posts (text or #hashtag).
 class SearchPage extends StatefulWidget {
+  const new({super.key, this.initialQuery = '', this.embedded = false});
   final String initialQuery;
   final bool embedded;
-  const SearchPage({super.key, this.initialQuery = '', this.embedded = false});
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -75,27 +74,40 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
           onChanged: _changed,
           onSubmitted: (v) => setState(() => _query = v.trim()),
         ),
-        bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'Users'), Tab(text: 'Projects'), Tab(text: 'Posts')]),
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: 'Users'),
+            Tab(text: 'Projects'),
+            Tab(text: 'Posts'),
+          ],
+        ),
       ),
       body: _query.isEmpty
-          ? const EmptyState(icon: Icons.search, message: 'Find people, projects and posts.\nStart a word with # to search a tag.')
-          : TabBarView(controller: _tabs, children: [
-              _UsersTab(key: ValueKey('u$_query'), query: _query.replaceFirst('#', '')),
-              _ProjectsTab(key: ValueKey('p$_query'), query: _query.replaceFirst('#', '')),
-              PostList(
-                key: ValueKey('posts$_query'),
-                emptyMessage: 'No posts found',
-                emptyIcon: Icons.search_off,
-                loader: olderLoader((older) => api.searchPosts(_query, older: older)),
-              ),
-            ]),
+          ? const EmptyState(
+              icon: Icons.search,
+              message: 'Find people, projects and posts.\nStart a word with # to search a tag.',
+            )
+          : TabBarView(
+              controller: _tabs,
+              children: [
+                _UsersTab(key: ValueKey('u$_query'), query: _query.replaceFirst('#', '')),
+                _ProjectsTab(key: ValueKey('p$_query'), query: _query.replaceFirst('#', '')),
+                PostList(
+                  key: ValueKey('posts$_query'),
+                  emptyMessage: 'No posts found',
+                  emptyIcon: Icons.search_off,
+                  loader: olderLoader((older) => api.searchPosts(_query, older: older)),
+                ),
+              ],
+            ),
     );
   }
 }
 
 class _UsersTab extends StatelessWidget {
+  const new({super.key, required this.query});
   final String query;
-  const _UsersTab({super.key, required this.query});
 
   @override
   Widget build(BuildContext context) {
@@ -106,17 +118,17 @@ class _UsersTab extends StatelessWidget {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final users = snap.data!;
         if (users.isEmpty) return const EmptyState(icon: Icons.person_search, message: 'No users found');
-        return ListView(children: [
-          for (final u in users) InfoTile(info: u.info, subtitle: u.fullName.isEmpty ? null : u.fullName),
-        ]);
+        return ListView(
+          children: [for (final u in users) InfoTile(info: u.info, subtitle: u.fullName.isEmpty ? null : u.fullName)],
+        );
       },
     );
   }
 }
 
 class _ProjectsTab extends StatelessWidget {
+  const new({super.key, required this.query});
   final String query;
-  const _ProjectsTab({super.key, required this.query});
 
   @override
   Widget build(BuildContext context) {
@@ -127,13 +139,17 @@ class _ProjectsTab extends StatelessWidget {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final projects = snap.data!;
         if (projects.isEmpty) return const EmptyState(icon: Icons.folder_off_outlined, message: 'No projects found');
-        return ListView(children: [
-          for (final p in projects)
-            InfoTile(
-              info: p.info,
-              subtitle: p.details == null ? (p.info.owner == null ? null : 'by ${p.info.owner!.username}') : plainText(p.details!.description, max: 100),
-            ),
-        ]);
+        return ListView(
+          children: [
+            for (final p in projects)
+              InfoTile(
+                info: p.info,
+                subtitle: p.details == null
+                    ? (p.info.owner == null ? null : 'by ${p.info.owner!.username}')
+                    : plainText(p.details!.description, max: 100),
+              ),
+          ],
+        );
       },
     );
   }

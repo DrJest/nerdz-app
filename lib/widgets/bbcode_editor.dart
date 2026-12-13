@@ -1,17 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../bbcode/bbcode.dart';
-import 'message_view.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/widgets/message_view.dart';
 
 /// A text field with a BBCode toolbar and a preview.
 class BBCodeEditor extends StatefulWidget {
-  final TextEditingController controller;
-  final String hint;
-  final bool autofocus;
-  final int minLines;
-  final FocusNode? focusNode;
-
-  const BBCodeEditor({
+  const new({
     super.key,
     required this.controller,
     this.hint = 'Write something…',
@@ -19,6 +13,12 @@ class BBCodeEditor extends StatefulWidget {
     this.minLines = 6,
     this.focusNode,
   });
+
+  final TextEditingController controller;
+  final String hint;
+  final bool autofocus;
+  final int minLines;
+  final FocusNode? focusNode;
 
   @override
   State<BBCodeEditor> createState() => _BBCodeEditorState();
@@ -42,6 +42,7 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
           ? TextSelection.collapsed(offset: start + open.length)
           : TextSelection(baseOffset: start + open.length, extentOffset: start + open.length + selected.length),
     );
+    // the toolbar and the preview read the controller
     setState(() {});
   }
 
@@ -75,61 +76,79 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
       (Icons.format_strikethrough, 'Strikethrough', () => _wrap('[del]', '[/del]')),
       (Icons.link, 'Link', () => _ask('Link', 'https://…', (v) => _wrap('[url=$v]', '[/url]'))),
       (Icons.image_outlined, 'Image', () => _ask('Image', 'https://…/image.png', (v) => _wrap('[img]$v', '[/img]'))),
-      (Icons.smart_display_outlined, 'Video', () => _ask('YouTube video', 'https://youtube.com/watch?v=…', (v) => _wrap('[yt]$v', '[/yt]'))),
+      (
+        Icons.smart_display_outlined,
+        'Video',
+        () => _ask('YouTube video', 'https://youtube.com/watch?v=…', (v) => _wrap('[yt]$v', '[/yt]')),
+      ),
       (Icons.code, 'Code', () => _ask('Code language', 'c, go, python, php…', (v) => _wrap('[code=$v]', '[/code]'))),
       (Icons.format_quote, 'Quote', () => _wrap('[quote]', '[/quote]')),
       (Icons.visibility_off_outlined, 'Spoiler', () => _wrap('[spoiler]', '[/spoiler]')),
       (Icons.alternate_email, 'Mention a user', () => _ask('Mention', 'username', (v) => _wrap('[user]$v', '[/user]'))),
-      (Icons.folder_outlined, 'Link a project', () => _ask('Project', 'project name', (v) => _wrap('[project]$v', '[/project]'))),
+      (
+        Icons.folder_outlined,
+        'Link a project',
+        () => _ask('Project', 'project name', (v) => _wrap('[project]$v', '[/project]')),
+      ),
       (Icons.format_list_bulleted, 'List', () => _wrap('[list]\n[*]', '\n[/list]')),
     ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (final (icon, tip, f) in tools)
-                IconButton(tooltip: tip, icon: Icon(icon, size: 20), onPressed: _preview ? null : f, visualDensity: VisualDensity.compact),
-            ]),
-          ),
-        ),
-        const SizedBox(width: 4),
-        SegmentedButton<bool>(
-          showSelectedIcon: false,
-          style: const ButtonStyle(visualDensity: VisualDensity.compact),
-          segments: const [
-            ButtonSegment(value: false, icon: Icon(Icons.edit, size: 18), tooltip: 'Write'),
-            ButtonSegment(value: true, icon: Icon(Icons.preview, size: 18), tooltip: 'Preview'),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (icon, tip, f) in tools)
+                      IconButton(
+                        tooltip: tip,
+                        icon: Icon(icon, size: 20),
+                        onPressed: _preview ? null : f,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              segments: const [
+                ButtonSegment(value: false, icon: Icon(Icons.edit, size: 18), tooltip: 'Write'),
+                ButtonSegment(value: true, icon: Icon(Icons.preview, size: 18), tooltip: 'Preview'),
+              ],
+              selected: {_preview},
+              onSelectionChanged: (s) => setState(() => _preview = s.first),
+            ),
           ],
-          selected: {_preview},
-          onSelectionChanged: (s) => setState(() => _preview = s.first),
         ),
-      ]),
-      const SizedBox(height: 6),
-      if (_preview)
-        Container(
-          constraints: const BoxConstraints(minHeight: 140),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            border: Border.all(color: Theme.of(context).dividerColor),
-            borderRadius: BorderRadius.circular(8),
+        const SizedBox(height: 6),
+        if (_preview)
+          Container(
+            constraints: const BoxConstraints(minHeight: 140),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).dividerColor),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: c.text.trim().isEmpty ? const Text('Nothing to preview') : MessageView(escapeHtml(c.text)),
+          )
+        else
+          TextField(
+            controller: c,
+            focusNode: widget.focusNode,
+            autofocus: widget.autofocus,
+            minLines: widget.minLines,
+            maxLines: null,
+            keyboardType: TextInputType.multiline,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(hintText: widget.hint),
           ),
-          child: c.text.trim().isEmpty
-              ? const Text('Nothing to preview')
-              : MessageView(escapeHtml(c.text)),
-        )
-      else
-        TextField(
-          controller: c,
-          focusNode: widget.focusNode,
-          autofocus: widget.autofocus,
-          minLines: widget.minLines,
-          maxLines: null,
-          keyboardType: TextInputType.multiline,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(hintText: widget.hint),
-        ),
-    ]);
+      ],
+    );
   }
 }

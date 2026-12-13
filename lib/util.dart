@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// "now", "5m", "3h", "2d", or the date.
 String shortTime(DateTime t) {
@@ -45,10 +45,10 @@ Future<bool> confirm(BuildContext context, String title, {String? body, String a
 
 /// A centred message with an optional retry button.
 class EmptyState extends StatelessWidget {
+  const new({super.key, required this.icon, required this.message, this.onRetry});
   final IconData icon;
   final String message;
   final VoidCallback? onRetry;
-  const EmptyState({super.key, required this.icon, required this.message, this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -56,15 +56,22 @@ class EmptyState extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 48, color: muted),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center, style: TextStyle(color: muted)),
-          if (onRetry != null) ...[
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 48, color: muted),
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: muted),
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }

@@ -2,26 +2,30 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-
-import '../config.dart';
-import 'auth.dart';
-import 'models.dart';
+import 'package:nerdz/api/auth.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/config.dart';
 
 class ApiException implements Exception {
+  new(this.status, this.message);
   final int status;
   final String message;
-  ApiException(this.status, this.message);
   @override
   String toString() => message;
 }
 
 /// Raised when the session is gone (refresh failed): the user must log in again.
 class UnauthorizedException extends ApiException {
-  UnauthorizedException() : super(401, 'Your session expired, please log in again');
+  new() : super(401, 'Your session expired, please log in again');
 }
 
 /// Client of the NERDZ API (v1). Refreshes the access token when needed.
 class NerdzApi {
+  new({http.Client? client, TokenStore? store})
+    : _http = client ?? http.Client(),
+      _oauth = OAuth(client),
+      _store = store ?? TokenStore();
+
   final http.Client _http;
   final OAuth _oauth;
   final TokenStore _store;
@@ -30,11 +34,6 @@ class NerdzApi {
 
   /// Called when the session cannot be restored.
   void Function()? onUnauthorized;
-
-  NerdzApi({http.Client? client, TokenStore? store})
-      : _http = client ?? http.Client(),
-        _oauth = OAuth(client),
-        _store = store ?? TokenStore();
 
   Tokens? get tokens => _tokens;
   bool get loggedIn => _tokens != null;
@@ -91,7 +90,13 @@ class NerdzApi {
     return Uri.parse('${Config.apiBase}$path').replace(queryParameters: q.isEmpty ? null : q);
   }
 
-  Future<dynamic> _send(String method, String path, {Map<String, dynamic>? query, Object? body, bool retry = true}) async {
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? query,
+    Object? body,
+    bool retry = true,
+  }) async {
     final token = await accessToken();
     final request = http.Request(method, _uri(path, query));
     request.headers['Authorization'] = 'Bearer $token';
@@ -104,12 +109,12 @@ class NerdzApi {
     if (response.statusCode == 401 && retry) {
       // the token may have been revoked or expired early: refresh once
       await _refresh();
-      return _send(method, path, query: query, body: body, retry: false);
+      return await _send(method, path, query: query, body: body, retry: false);
     }
     dynamic json;
     try {
       json = jsonDecode(utf8.decode(response.bodyBytes));
-    } catch (_) {
+    } on Object catch (_) {
       throw ApiException(response.statusCode, response.body.isEmpty ? 'Error ${response.statusCode}' : response.body);
     }
     if (json is Map<String, dynamic> && json.containsKey('success')) {
@@ -142,18 +147,21 @@ class NerdzApi {
 
   Future<dynamic> get(String path, [Map<String, dynamic>? query]) => _send('GET', path, query: query);
   Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body: body ?? {});
-  Future<dynamic> put(String path, [Object? body]) => _send('PUT', path, body: body ?? {});
+  Future<dynamic> put(String path, Object body) => _send('PUT', path, body: body);
   Future<dynamic> delete(String path, [Object? body]) => _send('DELETE', path, body: body);
+
+  static Map<String, dynamic> _obj(dynamic data) =>
+      data is Map<String, dynamic> ? data : throw ApiException(0, 'Unexpected answer from the server');
 
   static List<T> _list<T>(dynamic data, T Function(Map<String, dynamic>) f) =>
       ((data as List?) ?? []).whereType<Map<String, dynamic>>().map(f).toList();
 
   // ---- users ------------------------------------------------------------------------------
 
-  Future<UserProfile> me() async => UserProfile.fromJson(await get('/me'));
+  Future<UserProfile> me() async => UserProfile.fromJson(_obj(await get('/me')));
 
   /// [id] is a numeric id or a username.
-  Future<UserProfile> user(Object id) async => UserProfile.fromJson(await get('/users/$id'));
+  Future<UserProfile> user(Object id) async => UserProfile.fromJson(_obj(await get('/users/$id')));
 
   Future<List<Info>> userList(Object id, String what) async {
     final data = await get('/users/$id/$what');
@@ -170,7 +178,7 @@ class NerdzApi {
 
   // ---- projects ---------------------------------------------------------------------------
 
-  Future<ProjectProfile> project(Object id) async => ProjectProfile.fromJson(await get('/projects/$id'));
+  Future<ProjectProfile> project(Object id) async => ProjectProfile.fromJson(_obj(await get('/projects/$id')));
 
   Future<List<Info>> projectList(Object id, String what) async {
     final data = await get('/projects/$id/$what');
@@ -208,19 +216,21 @@ class NerdzApi {
   }
 
   Future<Post> postOf(BoardType type, int boardId, int pid) async =>
-      Post.fromJson(await get('${boardPath(type, boardId)}/posts/$pid'));
+      Post.fromJson(_obj(await get('${boardPath(type, boardId)}/posts/$pid')));
 
   /// Writes on a board: on the profile of [boardId] or in a project.
   Future<Post> newPost(BoardType type, int boardId, String message) async =>
-      Post.fromJson(await post('${boardPath(type, boardId)}/posts', {'message': message}));
+      Post.fromJson(_obj(await post('${boardPath(type, boardId)}/posts', {'message': message})));
 
-  Future<Post> editPost(Post p, String message) async => Post.fromJson(await put(postPath(p), {'message': message}));
+  Future<Post> editPost(Post p, String message) async =>
+      Post.fromJson(_obj(await put(postPath(p), {'message': message})));
 
   Future<void> deletePost(Post p) => delete(postPath(p));
 
   Future<void> votePost(Post p, int vote) => post('${postPath(p)}/votes', {'vote': vote});
 
-  Future<void> bookmark(Post p, bool add) => add ? post('${postPath(p)}/bookmarks') : delete('${postPath(p)}/bookmarks');
+  Future<void> bookmark(Post p, bool add) =>
+      add ? post('${postPath(p)}/bookmarks') : delete('${postPath(p)}/bookmarks');
 
   Future<void> lurk(Post p, bool add) => add ? post('${postPath(p)}/lurks') : delete('${postPath(p)}/lurks');
 
@@ -251,14 +261,15 @@ class NerdzApi {
   }
 
   Future<Comment> newComment(Post p, String message) async =>
-      Comment.fromJson(await post('${postPath(p)}/comments', {'message': message}));
+      Comment.fromJson(_obj(await post('${postPath(p)}/comments', {'message': message})));
 
   Future<Comment> editComment(Post p, Comment c, String message) async =>
-      Comment.fromJson(await put('${postPath(p)}/comments/${c.hcid}', {'message': message}));
+      Comment.fromJson(_obj(await put('${postPath(p)}/comments/${c.hcid}', {'message': message})));
 
   Future<void> deleteComment(Post p, Comment c) => delete('${postPath(p)}/comments/${c.hcid}');
 
-  Future<void> voteComment(Post p, Comment c, int vote) => post('${postPath(p)}/comments/${c.hcid}/votes', {'vote': vote});
+  Future<void> voteComment(Post p, Comment c, int vote) =>
+      post('${postPath(p)}/comments/${c.hcid}/votes', {'vote': vote});
 
   // ---- private messages -------------------------------------------------------------------
 
@@ -268,7 +279,8 @@ class NerdzApi {
   Future<List<Pm>> conversation(int other, {int? older, int n = 30}) async =>
       _list(await get('/me/pms/$other', {'n': n, 'older': older}), Pm.fromJson);
 
-  Future<Pm> sendPm(int other, String message) async => Pm.fromJson(await post('/me/pms/$other', {'message': message}));
+  Future<Pm> sendPm(int other, String message) async =>
+      Pm.fromJson(_obj(await post('/me/pms/$other', {'message': message})));
 
   Future<void> deleteConversation(int other) => delete('/me/pms/$other');
 
@@ -285,12 +297,19 @@ class NerdzApi {
     return _list(data, NotificationItem.fromJson);
   }
 
-  Future<Counts> counts() async => Counts.fromJson(await get('/me/notifications/count'));
+  Future<Counts> counts() async => Counts.fromJson(_obj(await get('/me/notifications/count')));
 
-  Future<Counts> markRead({Post? post}) async => Counts.fromJson(await this.post(
-      '/me/notifications/read', post == null ? {} : {'hpid': post.hpid, 'type': post.isProject ? 'project' : 'user'}));
+  Future<Counts> markRead({Post? post}) async => Counts.fromJson(
+    _obj(
+      await this.post(
+        '/me/notifications/read',
+        post == null ? {} : {'hpid': post.hpid, 'type': post.isProject ? 'project' : 'user'},
+      ),
+    ),
+  );
 
-  Future<void> registerDevice(String token, String platform) => post('/me/devices', {'token': token, 'platform': platform});
+  Future<void> registerDevice(String token, String platform) =>
+      post('/me/devices', {'token': token, 'platform': platform});
 
   Future<void> unregisterDevice(String token) => delete('/me/devices/${Uri.encodeComponent(token)}');
 
@@ -307,7 +326,8 @@ class NerdzApi {
 
   // ---- search -----------------------------------------------------------------------------
 
-  Future<List<UserProfile>> searchUsers(String q) async => _list(await get('/search/users', {'q': q}), UserProfile.fromJson);
+  Future<List<UserProfile>> searchUsers(String q) async =>
+      _list(await get('/search/users', {'q': q}), UserProfile.fromJson);
 
   Future<List<ProjectProfile>> searchProjects(String q) async =>
       _list(await get('/search/projects', {'q': q}), ProjectProfile.fromJson);

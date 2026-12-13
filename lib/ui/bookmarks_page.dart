@@ -1,13 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../widgets/post_list.dart';
 
 /// The bookmarked posts.
 class BookmarksPage extends StatefulWidget {
-  const BookmarksPage({super.key});
+  const new({super.key});
 
   @override
   State<BookmarksPage> createState() => _BookmarksPageState();

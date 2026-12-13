@@ -19,16 +19,7 @@ BoardType boardTypeOf(dynamic v) => v == 'project' ? BoardType.project : BoardTy
 
 /// The general information of a user or of a project (InfoTO).
 class Info {
-  final int id;
-  final String name;
-  final String username;
-  final String website;
-  final String image;
-  final bool closed;
-  final BoardType type;
-  final Info? owner;
-
-  Info({
+  new({
     required this.id,
     required this.name,
     required this.username,
@@ -39,16 +30,25 @@ class Info {
     this.owner,
   });
 
-  factory Info.fromJson(Map<String, dynamic> j) => Info(
-        id: _int(j['id']),
-        name: _str(j['name']),
-        username: _str(j['username']),
-        website: _str(j['website']),
-        image: _str(j['image']),
-        closed: _bool(j['closed']),
-        type: boardTypeOf(j['type']),
-        owner: j['owner'] is Map<String, dynamic> ? Info.fromJson(j['owner']) : null,
-      );
+  factory fromJson(Map<String, dynamic> j) => Info(
+    id: _int(j['id']),
+    name: _str(j['name']),
+    username: _str(j['username']),
+    website: _str(j['website']),
+    image: _str(j['image']),
+    closed: _bool(j['closed']),
+    type: boardTypeOf(j['type']),
+    owner: j['owner'] is Map<String, dynamic> ? Info.fromJson(j['owner'] as Map<String, dynamic>) : null,
+  );
+
+  final int id;
+  final String name;
+  final String username;
+  final String website;
+  final String image;
+  final bool closed;
+  final BoardType type;
+  final Info? owner;
 
   bool get isProject => type == BoardType.project;
 
@@ -67,44 +67,48 @@ class Info {
 }
 
 class UserRelation {
-  final bool following, follower, blacklisted, whitelisted;
-  final int followers, followings;
+  new({
+    required this.following,
+    required this.follower,
+    required this.blacklisted,
+    required this.whitelisted,
+    required this.followers,
+    required this.followings,
+  });
 
-  UserRelation(this.following, this.follower, this.blacklisted, this.whitelisted, this.followers, this.followings);
+  factory fromJson(Map<String, dynamic> j) => UserRelation(
+    following: _bool(j['following']),
+    follower: _bool(j['follower']),
+    blacklisted: _bool(j['blacklisted']),
+    whitelisted: _bool(j['whitelisted']),
+    followers: _int(j['followers']),
+    followings: _int(j['followings']),
+  );
 
-  factory UserRelation.fromJson(Map<String, dynamic> j) => UserRelation(
-        _bool(j['following']),
-        _bool(j['follower']),
-        _bool(j['blacklisted']),
-        _bool(j['whitelisted']),
-        _int(j['followers']),
-        _int(j['followings']),
-      );
+  final bool following;
+  final bool follower;
+  final bool blacklisted;
+  final bool whitelisted;
+  final int followers;
+  final int followings;
 
-  UserRelation copyWith({bool? following, bool? blacklisted, bool? whitelisted}) => UserRelation(
-        following ?? this.following,
-        follower,
-        blacklisted ?? this.blacklisted,
-        whitelisted ?? this.whitelisted,
-        followers + ((following ?? this.following) == this.following ? 0 : ((following ?? false) ? 1 : -1)),
-        followings,
-      );
+  UserRelation copyWith({bool? following, bool? blacklisted, bool? whitelisted}) {
+    final nowFollowing = following ?? this.following;
+    final delta = nowFollowing == this.following ? 0 : (nowFollowing ? 1 : -1);
+    return UserRelation(
+      following: nowFollowing,
+      follower: follower,
+      blacklisted: blacklisted ?? this.blacklisted,
+      whitelisted: whitelisted ?? this.whitelisted,
+      followers: followers + delta,
+      followings: followings,
+    );
+  }
 }
 
 /// A user profile: /users/{id}, /me
 class UserProfile {
-  final Info info;
-  final Map<String, String> contacts;
-  final String fullName;
-  final DateTime? birthday;
-  final bool online;
-  final String biography;
-  final List<String> quotes;
-  final List<String> interests;
-  final String timezone;
-  final UserRelation? relation;
-
-  UserProfile({
+  new({
     required this.info,
     required this.contacts,
     required this.fullName,
@@ -117,7 +121,7 @@ class UserProfile {
     this.relation,
   });
 
-  factory UserProfile.fromJson(Map<String, dynamic> j) {
+  factory fromJson(Map<String, dynamic> j) {
     final personal = (j['personal'] as Map<String, dynamic>?) ?? {};
     final contacts = <String, String>{};
     (j['contacts'] as Map<String, dynamic>? ?? {}).forEach((k, v) {
@@ -134,19 +138,26 @@ class UserProfile {
       quotes: ((personal['quotes'] as List?) ?? []).map(_str).where((q) => q.trim().isNotEmpty).toList(),
       interests: ((personal['interests'] as List?) ?? []).map(_str).toList(),
       timezone: _str(personal['timezone']),
-      relation: j['relation'] is Map<String, dynamic> ? UserRelation.fromJson(j['relation']) : null,
+      relation: j['relation'] is Map<String, dynamic>
+          ? UserRelation.fromJson(j['relation'] as Map<String, dynamic>)
+          : null,
     );
   }
+
+  final Info info;
+  final Map<String, String> contacts;
+  final String fullName;
+  final DateTime? birthday;
+  final bool online;
+  final String biography;
+  final List<String> quotes;
+  final List<String> interests;
+  final String timezone;
+  final UserRelation? relation;
 }
 
 class ProjectDetails {
-  final String description, goal, website, photo;
-  final bool private, visible, open;
-  final DateTime creationTime;
-  final int members, followers;
-  final bool following, member, owner;
-
-  ProjectDetails({
+  new({
     required this.description,
     required this.goal,
     required this.website,
@@ -162,62 +173,52 @@ class ProjectDetails {
     required this.owner,
   });
 
-  factory ProjectDetails.fromJson(Map<String, dynamic> j) => ProjectDetails(
-        description: _str(j['description']),
-        goal: _str(j['goal']),
-        website: _str(j['website']),
-        photo: _str(j['photo']),
-        private: _bool(j['private']),
-        visible: _bool(j['visible']),
-        open: _bool(j['open']),
-        creationTime: _time(j['creationTime']),
-        members: _int(j['members']),
-        followers: _int(j['followers']),
-        following: _bool(j['following']),
-        member: _bool(j['member']),
-        owner: _bool(j['owner']),
-      );
+  factory fromJson(Map<String, dynamic> j) => ProjectDetails(
+    description: _str(j['description']),
+    goal: _str(j['goal']),
+    website: _str(j['website']),
+    photo: _str(j['photo']),
+    private: _bool(j['private']),
+    visible: _bool(j['visible']),
+    open: _bool(j['open']),
+    creationTime: _time(j['creationTime']),
+    members: _int(j['members']),
+    followers: _int(j['followers']),
+    following: _bool(j['following']),
+    member: _bool(j['member']),
+    owner: _bool(j['owner']),
+  );
+
+  final String description;
+  final String goal;
+  final String website;
+  final String photo;
+  final bool private;
+  final bool visible;
+  final bool open;
+  final DateTime creationTime;
+  final int members;
+  final int followers;
+  final bool following;
+  final bool member;
+  final bool owner;
 }
 
 class ProjectProfile {
+  new(this.info, this.details);
+
+  factory fromJson(Map<String, dynamic> j) => ProjectProfile(
+    Info.fromJson(j['info'] as Map<String, dynamic>),
+    j['details'] is Map<String, dynamic> ? ProjectDetails.fromJson(j['details'] as Map<String, dynamic>) : null,
+  );
+
   final Info info;
   final ProjectDetails? details;
-
-  ProjectProfile(this.info, this.details);
-
-  factory ProjectProfile.fromJson(Map<String, dynamic> j) => ProjectProfile(
-        Info.fromJson(j['info'] as Map<String, dynamic>),
-        j['details'] is Map<String, dynamic> ? ProjectDetails.fromJson(j['details']) : null,
-      );
 }
 
 /// A post on a user board or on a project.
 class Post {
-  final int hpid;
-  final int pid;
-  String message;
-  final DateTime time;
-  final String lang;
-  final bool news;
-  final bool closed;
-  final Info from;
-  final Info to;
-  int rate;
-  final int revisions;
-  int comments;
-  int bookmarkers;
-  int lurkers;
-  final String url;
-  final BoardType type;
-  final bool canComment;
-  bool canBookmark;
-  bool canLurk;
-  final bool canEdit;
-  final bool canDelete;
-  int vote;
-  bool locked;
-
-  Post({
+  new({
     required this.hpid,
     required this.pid,
     required this.message,
@@ -243,31 +244,55 @@ class Post {
     required this.locked,
   });
 
-  factory Post.fromJson(Map<String, dynamic> j) => Post(
-        hpid: _int(j['hpid']),
-        pid: _int(j['pid']),
-        message: _str(j['message']),
-        time: _time(j['time']),
-        lang: _str(j['lang']),
-        news: _bool(j['news']),
-        closed: _bool(j['closed']),
-        from: Info.fromJson(j['from'] as Map<String, dynamic>),
-        to: Info.fromJson(j['to'] as Map<String, dynamic>),
-        rate: _int(j['rate']),
-        revisions: _int(j['revisions']),
-        comments: _int(j['comments']),
-        bookmarkers: _int(j['bookmarkers']),
-        lurkers: _int(j['lurkers']),
-        url: _str(j['url']),
-        type: boardTypeOf(j['type']),
-        canComment: _bool(j['canComment']),
-        canBookmark: _bool(j['canBookmark']),
-        canLurk: _bool(j['canLurk']),
-        canEdit: _bool(j['canEdit']),
-        canDelete: _bool(j['canDelete']),
-        vote: _int(j['vote']),
-        locked: _bool(j['locked']),
-      );
+  factory fromJson(Map<String, dynamic> j) => Post(
+    hpid: _int(j['hpid']),
+    pid: _int(j['pid']),
+    message: _str(j['message']),
+    time: _time(j['time']),
+    lang: _str(j['lang']),
+    news: _bool(j['news']),
+    closed: _bool(j['closed']),
+    from: Info.fromJson(j['from'] as Map<String, dynamic>),
+    to: Info.fromJson(j['to'] as Map<String, dynamic>),
+    rate: _int(j['rate']),
+    revisions: _int(j['revisions']),
+    comments: _int(j['comments']),
+    bookmarkers: _int(j['bookmarkers']),
+    lurkers: _int(j['lurkers']),
+    url: _str(j['url']),
+    type: boardTypeOf(j['type']),
+    canComment: _bool(j['canComment']),
+    canBookmark: _bool(j['canBookmark']),
+    canLurk: _bool(j['canLurk']),
+    canEdit: _bool(j['canEdit']),
+    canDelete: _bool(j['canDelete']),
+    vote: _int(j['vote']),
+    locked: _bool(j['locked']),
+  );
+
+  final int hpid;
+  final int pid;
+  String message;
+  final DateTime time;
+  final String lang;
+  final bool news;
+  final bool closed;
+  final Info from;
+  final Info to;
+  int rate;
+  final int revisions;
+  int comments;
+  int bookmarkers;
+  int lurkers;
+  final String url;
+  final BoardType type;
+  final bool canComment;
+  bool canBookmark;
+  bool canLurk;
+  final bool canEdit;
+  final bool canDelete;
+  int vote;
+  bool locked;
 
   bool get isProject => type == BoardType.project;
   bool get bookmarked => !canBookmark;
@@ -278,18 +303,7 @@ class Post {
 }
 
 class Comment {
-  final int hcid;
-  final int hpid;
-  String message;
-  final DateTime time;
-  final Info from;
-  final Info to;
-  final bool canEdit;
-  final bool canDelete;
-  int rate;
-  int vote;
-
-  Comment({
+  new({
     required this.hcid,
     required this.hpid,
     required this.message,
@@ -301,47 +315,77 @@ class Comment {
     required this.rate,
     required this.vote,
   });
+  factory fromJson(Map<String, dynamic> j) => Comment(
+    hcid: _int(j['hcid']),
+    hpid: _int(j['hpid']),
+    message: _str(j['message']),
+    time: _time(j['time']),
+    from: Info.fromJson(j['from'] as Map<String, dynamic>),
+    to: Info.fromJson(j['to'] as Map<String, dynamic>),
+    canEdit: _bool(j['canEdit']),
+    canDelete: _bool(j['canDelete']),
+    rate: _int(j['rate']),
+    vote: _int(j['vote']),
+  );
 
-  factory Comment.fromJson(Map<String, dynamic> j) => Comment(
-        hcid: _int(j['hcid']),
-        hpid: _int(j['hpid']),
-        message: _str(j['message']),
-        time: _time(j['time']),
-        from: Info.fromJson(j['from'] as Map<String, dynamic>),
-        to: Info.fromJson(j['to'] as Map<String, dynamic>),
-        canEdit: _bool(j['canEdit']),
-        canDelete: _bool(j['canDelete']),
-        rate: _int(j['rate']),
-        vote: _int(j['vote']),
-      );
+  final int hcid;
+  final int hpid;
+  String message;
+  final DateTime time;
+  final Info from;
+  final Info to;
+  final bool canEdit;
+  final bool canDelete;
+  int rate;
+  int vote;
 }
 
 /// The last message of a conversation (/me/pms).
 class Conversation {
+  new(this.from, this.to, this.lastMessage, this.time, this.toRead);
+
+  factory fromJson(Map<String, dynamic> j) => Conversation(
+    Info.fromJson(j['from'] as Map<String, dynamic>),
+    Info.fromJson(j['to'] as Map<String, dynamic>),
+    _str(j['lastMessage']),
+    _time(j['time']),
+    _bool(j['toRead']),
+  );
+
   final Info from;
   final Info to;
   final String lastMessage;
   final DateTime time;
   final bool toRead;
 
-  Conversation(this.from, this.to, this.lastMessage, this.time, this.toRead);
-
-  factory Conversation.fromJson(Map<String, dynamic> j) => Conversation(
-        Info.fromJson(j['from'] as Map<String, dynamic>),
-        Info.fromJson(j['to'] as Map<String, dynamic>),
-        _str(j['lastMessage']),
-        _time(j['time']),
-        _bool(j['toRead']),
-      );
-
   /// The other user of the conversation.
   Info other(int me) => from.id == me ? to : from;
 
   /// True when the conversation has messages sent to me that I have not read yet.
-  bool unread(int me) => toRead;
+  bool get unread => toRead;
 }
 
 class Pm {
+  new({
+    required this.pmid,
+    required this.from,
+    required this.to,
+    required this.message,
+    required this.time,
+    required this.toRead,
+    required this.canDelete,
+  });
+
+  factory fromJson(Map<String, dynamic> j) => Pm(
+    pmid: _int(j['pmid']),
+    from: Info.fromJson(j['from'] as Map<String, dynamic>),
+    to: Info.fromJson(j['to'] as Map<String, dynamic>),
+    message: _str(j['message']),
+    time: _time(j['time']),
+    toRead: _bool(j['toRead']),
+    canDelete: _bool(j['canDelete']),
+  );
+
   final int pmid;
   final Info from;
   final Info to;
@@ -349,35 +393,10 @@ class Pm {
   final DateTime time;
   final bool toRead;
   final bool canDelete;
-
-  Pm(this.pmid, this.from, this.to, this.message, this.time, this.toRead, this.canDelete);
-
-  factory Pm.fromJson(Map<String, dynamic> j) => Pm(
-        _int(j['pmid']),
-        Info.fromJson(j['from'] as Map<String, dynamic>),
-        Info.fromJson(j['to'] as Map<String, dynamic>),
-        _str(j['message']),
-        _time(j['time']),
-        _bool(j['toRead']),
-        _bool(j['canDelete']),
-      );
 }
 
 class NotificationItem {
-  final String type;
-  final int? fromId;
-  final String fromName;
-  final BoardType boardType;
-  final int boardId;
-  final String boardName;
-  final int pid;
-  final int hpid;
-  final DateTime time;
-  bool read;
-  final int count;
-  final List<String> others;
-
-  NotificationItem({
+  new({
     required this.type,
     required this.fromId,
     required this.fromName,
@@ -392,7 +411,7 @@ class NotificationItem {
     required this.others,
   });
 
-  factory NotificationItem.fromJson(Map<String, dynamic> j) {
+  factory fromJson(Map<String, dynamic> j) {
     final from = j['from'] as Map<String, dynamic>?;
     final board = (j['board'] as Map<String, dynamic>?) ?? {};
     return NotificationItem(
@@ -411,16 +430,28 @@ class NotificationItem {
     );
   }
 
+  final String type;
+  final int? fromId;
+  final String fromName;
+  final BoardType boardType;
+  final int boardId;
+  final String boardName;
+  final int pid;
+  final int hpid;
+  final DateTime time;
+  bool read;
+  final int count;
+  final List<String> others;
+
   bool get isPost => pid != 0;
 }
 
 class Counts {
+  const new(this.notifications, this.pms);
+  factory fromJson(Map<String, dynamic> j) => Counts(_int(j['notifications']), _int(j['pms']));
+
   final int notifications;
   final int pms;
-
-  const Counts(this.notifications, this.pms);
-
-  factory Counts.fromJson(Map<String, dynamic> j) => Counts(_int(j['notifications']), _int(j['pms']));
 
   int get total => notifications + pms;
 }

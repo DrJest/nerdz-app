@@ -1,25 +1,24 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/ui/bookmarks_page.dart';
+import 'package:nerdz/ui/feed_page.dart';
+import 'package:nerdz/ui/notifications_page.dart';
+import 'package:nerdz/ui/people_page.dart';
+import 'package:nerdz/ui/pms_page.dart';
+import 'package:nerdz/ui/search_page.dart';
+import 'package:nerdz/ui/settings_page.dart';
+import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../nav.dart';
-import '../state/app_state.dart';
-import '../state/notification_center.dart';
-import '../widgets/avatar.dart';
-import '../widgets/post_list.dart';
-import 'bookmarks_page.dart';
-import 'feed_page.dart';
-import 'notifications_page.dart';
-import 'people_page.dart';
-import 'pms_page.dart';
-import 'search_page.dart';
-import 'settings_page.dart';
 
 /// The logged in app: home, search, notifications, messages and the user's own section.
 class Shell extends StatefulWidget {
-  const Shell({super.key});
+  const new({super.key});
 
   @override
   State<Shell> createState() => _ShellState();
@@ -34,7 +33,7 @@ class _ShellState extends State<Shell> {
   void initState() {
     super.initState();
     final center = context.read<NotificationCenter>();
-    center.start(enabled: context.read<AppState>().notificationsEnabled);
+    unawaited(center.start(enabled: context.read<AppState>().notificationsEnabled));
     _taps = center.taps.listen(_openTarget);
   }
 
@@ -49,9 +48,15 @@ class _ShellState extends State<Shell> {
     if (ctx == null) return;
     switch (t) {
       case ConversationTarget(:final username):
-        context.read<NerdzApi>().user(username).then((u) {
-          if (ctx.mounted) openConversation(ctx, u.info);
-        }).catchError((_) {});
+        context
+            .read<NerdzApi>()
+            .user(username)
+            .then((u) {
+              if (ctx.mounted) openConversation(ctx, u.info);
+            })
+            .catchError((Object _) {
+              // the user does not exist anymore: nothing to open
+            });
       case PostTarget(:final type, :final board, :final pid):
         openPostRef(ctx, type, board, pid);
       case UserTarget(:final username):
@@ -112,7 +117,7 @@ class _ShellState extends State<Shell> {
 
 /// The section of the current user.
 class MePage extends StatelessWidget {
-  const MePage({super.key});
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -122,56 +127,55 @@ class MePage extends StatelessWidget {
       appBar: AppBar(title: const Text('Me')),
       body: RefreshIndicator(
         onRefresh: app.refreshMe,
-        child: ListView(children: [
-          if (me != null)
-            ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              leading: Avatar(info: me.info, size: 56),
-              title: Text(me.info.username, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              subtitle: Text(me.fullName.isEmpty ? 'View your profile' : me.fullName),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => openUser(context, me.info.id),
-            ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.bookmark_border),
-            title: const Text('Bookmarks'),
-            onTap: () => push(context, const BookmarksPage()),
-          ),
-          if (me != null) ...[
-            ListTile(
-              leading: const Icon(Icons.folder_outlined),
-              title: const Text('Projects I follow'),
-              onTap: () => push(
-                context,
-                PeoplePage(title: 'Projects I follow', load: (api) => api.followedProjects()),
+        child: ListView(
+          children: [
+            if (me != null)
+              ListTile(
+                contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                leading: Avatar(info: me.info, size: 56),
+                title: Text(me.info.username, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                subtitle: Text(me.fullName.isEmpty ? 'View your profile' : me.fullName),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openUser(context, me.info.id),
               ),
-            ),
+            const Divider(),
             ListTile(
-              leading: const Icon(Icons.people_outline),
-              title: const Text('Followers'),
-              onTap: () => push(context, PeoplePage.user(me.info, 'followers')),
+              leading: const Icon(Icons.bookmark_border),
+              title: const Text('Bookmarks'),
+              onTap: () => push<void>(context, const BookmarksPage()),
             ),
+            if (me != null) ...[
+              ListTile(
+                leading: const Icon(Icons.folder_outlined),
+                title: const Text('Projects I follow'),
+                onTap: () =>
+                    push<void>(context, PeoplePage(title: 'Projects I follow', load: (api) => api.followedProjects())),
+              ),
+              ListTile(
+                leading: const Icon(Icons.people_outline),
+                title: const Text('Followers'),
+                onTap: () => push<void>(context, PeoplePage.user(me.info, 'followers')),
+              ),
+              ListTile(
+                leading: const Icon(Icons.person_add_alt),
+                title: const Text('Following'),
+                onTap: () => push<void>(context, PeoplePage.user(me.info, 'following/users')),
+              ),
+              ListTile(
+                leading: const Icon(Icons.handshake_outlined),
+                title: const Text('Friends'),
+                onTap: () => push<void>(context, PeoplePage.user(me.info, 'friends')),
+              ),
+            ],
+            const Divider(),
             ListTile(
-              leading: const Icon(Icons.person_add_alt),
-              title: const Text('Following'),
-              onTap: () => push(context, PeoplePage.user(me.info, 'following/users')),
-            ),
-            ListTile(
-              leading: const Icon(Icons.handshake_outlined),
-              title: const Text('Friends'),
-              onTap: () => push(context, PeoplePage.user(me.info, 'friends')),
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text('Settings'),
+              onTap: () => push<void>(context, const SettingsPage()),
             ),
           ],
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.settings_outlined),
-            title: const Text('Settings'),
-            onTap: () => push(context, const SettingsPage()),
-          ),
-        ]),
+        ),
       ),
     );
   }
 }
-

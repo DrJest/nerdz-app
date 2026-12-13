@@ -1,22 +1,21 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/conversation_page.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../bbcode/bbcode.dart';
-import '../nav.dart';
-import '../state/app_state.dart';
-import '../state/notification_center.dart';
-import '../theme.dart';
-import '../util.dart';
-import '../widgets/avatar.dart';
-import 'conversation_page.dart';
 
 /// The conversations of the current user.
 class PmsPage extends StatefulWidget {
-  const PmsPage({super.key});
+  const new({super.key});
 
   @override
   State<PmsPage> createState() => _PmsPageState();
@@ -52,7 +51,7 @@ class _PmsPageState extends State<PmsPage> {
           _error = null;
         });
       }
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
@@ -60,8 +59,8 @@ class _PmsPageState extends State<PmsPage> {
   Future<void> _newConversation() async {
     final user = await showSearch<Info?>(context: context, delegate: _UserSearch(api));
     if (user != null && mounted) {
-      await push(context, ConversationPage(other: user));
-      _load();
+      await push<void>(context, ConversationPage(other: user));
+      await _load();
     }
   }
 
@@ -77,10 +76,15 @@ class _PmsPageState extends State<PmsPage> {
     } else if (list.isEmpty) {
       body = RefreshIndicator(
         onRefresh: _load,
-        child: ListView(children: const [
-          SizedBox(height: 120),
-          EmptyState(icon: Icons.mail_outline, message: 'No messages yet.\nStart a conversation with the button below.'),
-        ]),
+        child: ListView(
+          children: const [
+            SizedBox(height: 120),
+            EmptyState(
+              icon: Icons.mail_outline,
+              message: 'No messages yet.\nStart a conversation with the button below.',
+            ),
+          ],
+        ),
       );
     } else {
       body = RefreshIndicator(
@@ -91,38 +95,44 @@ class _PmsPageState extends State<PmsPage> {
           itemBuilder: (context, i) {
             final c = list[i];
             final other = c.other(me);
-            final unread = c.unread(me);
+            final unread = c.unread;
             final mine = c.from.id == me;
             return ListTile(
               leading: Avatar(info: other, size: 44),
-              title: Row(children: [
-                Expanded(
-                  child: Text(other.username,
-                      style: TextStyle(fontWeight: unread ? FontWeight.w800 : FontWeight.w600)),
-                ),
-                Text(shortTime(c.time), style: TextStyle(fontSize: 12, color: context.nc.muted)),
-              ]),
-              subtitle: Row(children: [
-                Expanded(
-                  child: Text(
-                    '${mine ? 'You: ' : ''}${plainText(c.lastMessage, max: 120)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: unread ? FontWeight.w600 : null),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      other.username,
+                      style: TextStyle(fontWeight: unread ? FontWeight.w800 : FontWeight.w600),
+                    ),
                   ),
-                ),
-                if (unread)
-                  Container(
-                    margin: const EdgeInsets.only(left: 6),
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+                  Text(shortTime(c.time), style: TextStyle(fontSize: 12, color: context.nc.muted)),
+                ],
+              ),
+              subtitle: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${mine ? 'You: ' : ''}${plainText(c.lastMessage, max: 120)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: unread ? FontWeight.w600 : null),
+                    ),
                   ),
-              ]),
+                  if (unread)
+                    Container(
+                      margin: const EdgeInsets.only(left: 6),
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+                    ),
+                ],
+              ),
               onTap: () async {
-                await push(context, ConversationPage(other: other));
-                _load();
-                if (context.mounted) context.read<NotificationCenter>().refresh();
+                await push<void>(context, ConversationPage(other: other));
+                await _load();
+                if (context.mounted) unawaited(context.read<NotificationCenter>().refresh());
               },
             );
           },
@@ -143,23 +153,24 @@ class _PmsPageState extends State<PmsPage> {
 }
 
 class _UserSearch extends SearchDelegate<Info?> {
+  new(this.api) : super(searchFieldLabel: 'Send a message to…');
   final NerdzApi api;
-  _UserSearch(this.api) : super(searchFieldLabel: 'Send a message to…');
 
   @override
-  List<Widget>? buildActions(BuildContext context) =>
-      [if (query.isNotEmpty) IconButton(icon: const Icon(Icons.clear), onPressed: () => query = '')];
+  List<Widget>? buildActions(BuildContext context) => [
+    if (query.isNotEmpty) IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
+  ];
 
   @override
   Widget? buildLeading(BuildContext context) => BackButton(onPressed: () => close(context, null));
 
   @override
-  Widget buildResults(BuildContext context) => _results(context);
+  Widget buildResults(BuildContext context) => _results();
 
   @override
-  Widget buildSuggestions(BuildContext context) => _results(context);
+  Widget buildSuggestions(BuildContext context) => _results();
 
-  Widget _results(BuildContext context) {
+  Widget _results() {
     if (query.trim().length < 2) return const SizedBox();
     return FutureBuilder<List<UserProfile>>(
       future: api.searchUsers(query.trim()),
@@ -167,15 +178,17 @@ class _UserSearch extends SearchDelegate<Info?> {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final users = snap.data!;
         if (users.isEmpty) return const EmptyState(icon: Icons.person_search, message: 'No users found');
-        return ListView(children: [
-          for (final u in users)
-            ListTile(
-              leading: Avatar(info: u.info, size: 40),
-              title: Text(u.info.username),
-              subtitle: u.fullName.isEmpty ? null : Text(u.fullName),
-              onTap: () => close(context, u.info),
-            ),
-        ]);
+        return ListView(
+          children: [
+            for (final u in users)
+              ListTile(
+                leading: Avatar(info: u.info, size: 40),
+                title: Text(u.info.username),
+                subtitle: u.fullName.isEmpty ? null : Text(u.fullName),
+                onTap: () => close(context, u.info),
+              ),
+          ],
+        );
       },
     );
   }

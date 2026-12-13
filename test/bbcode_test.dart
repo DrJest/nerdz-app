@@ -29,7 +29,7 @@ void main() {
 
   test('quotes with arguments, url with quotes', () {
     final nodes = parseBBCode('[quote=linus]Talk is cheap.[/quote][url=&quot;https://a.b&quot;]link[/url]');
-    expect((nodes[0] as BBTag).arg, 'linus');
+    expect((nodes.first as BBTag).arg, 'linus');
     expect((nodes[1] as BBTag).arg, 'https://a.b');
     expect((nodes[1] as BBTag).text, 'link');
   });

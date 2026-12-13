@@ -1,16 +1,31 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/bbcode_editor.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../bbcode/bbcode.dart';
-import '../util.dart';
-import '../widgets/bbcode_editor.dart';
 
 enum _Mode { newPost, editPost, editComment }
 
 /// Writes a new post (on a profile or in a project) or edits a post or a comment.
 class ComposerPage extends StatefulWidget {
+  const new newPost({super.key, this.boardType = BoardType.user, this.board})
+    : _mode = _Mode.newPost,
+      post = null,
+      comment = null;
+
+  new editPost(Post this.post, {super.key})
+    : _mode = _Mode.editPost,
+      boardType = post.type,
+      board = post.to,
+      comment = null;
+
+  new editComment(Post this.post, Comment this.comment, {super.key})
+    : _mode = _Mode.editComment,
+      boardType = post.type,
+      board = post.to;
+
   final _Mode _mode;
   final BoardType boardType;
 
@@ -18,22 +33,6 @@ class ComposerPage extends StatefulWidget {
   final Info? board;
   final Post? post;
   final Comment? comment;
-
-  const ComposerPage.newPost({super.key, this.boardType = BoardType.user, this.board})
-      : _mode = _Mode.newPost,
-        post = null,
-        comment = null;
-
-  ComposerPage.editPost(Post this.post, {super.key})
-      : _mode = _Mode.editPost,
-        boardType = post.type,
-        board = post.to,
-        comment = null;
-
-  ComposerPage.editComment(Post this.post, Comment this.comment, {super.key})
-      : _mode = _Mode.editComment,
-        boardType = post.type,
-        board = post.to;
 
   @override
   State<ComposerPage> createState() => _ComposerPageState();
@@ -61,12 +60,15 @@ class _ComposerPageState extends State<ComposerPage> {
   }
 
   String get _title => switch (widget._mode) {
-        _Mode.newPost => widget.board == null
-            ? 'New post'
-            : (widget.boardType == BoardType.project ? 'Post in ${widget.board!.name}' : 'Write to ${widget.board!.username}'),
-        _Mode.editPost => 'Edit post',
-        _Mode.editComment => 'Edit comment',
-      };
+    _Mode.newPost =>
+      widget.board == null
+          ? 'New post'
+          : (widget.boardType == BoardType.project
+                ? 'Post in ${widget.board!.name}'
+                : 'Write to ${widget.board!.username}'),
+    _Mode.editPost => 'Edit post',
+    _Mode.editComment => 'Edit comment',
+  };
 
   Future<void> _send() async {
     final text = _text.text.trim();
@@ -87,7 +89,7 @@ class _ComposerPageState extends State<ComposerPage> {
           result = await api.editComment(widget.post!, widget.comment!, text);
       }
       if (mounted) Navigator.of(context).pop(result);
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _sending = false);

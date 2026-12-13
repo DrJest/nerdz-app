@@ -39,8 +39,10 @@ void main() {
     });
 
     test('rejects a different state', () {
-      expect(() => OAuth.codeFromCallback('eu.nerdz.app://oauth2redirect?code=abc&state=bad', 'xyz'),
-          throwsA(isA<AuthException>()));
+      expect(
+        () => OAuth.codeFromCallback('eu.nerdz.app://oauth2redirect?code=abc&state=bad', 'xyz'),
+        throwsA(isA<AuthException>()),
+      );
     });
 
     test('reports a denied authorization', () {

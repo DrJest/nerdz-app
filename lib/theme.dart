@@ -2,9 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Colours of the Nerdz Minimal template (tpl/1), dark by default like the website.
 class NerdzColors extends ThemeExtension<NerdzColors> {
-  final Color muted, border, good, bad, news, quoteBg, codeBg;
-
-  const NerdzColors({
+  const new({
     required this.muted,
     required this.border,
     required this.good,
@@ -13,6 +11,14 @@ class NerdzColors extends ThemeExtension<NerdzColors> {
     required this.quoteBg,
     required this.codeBg,
   });
+
+  final Color muted;
+  final Color border;
+  final Color good;
+  final Color bad;
+  final Color news;
+  final Color quoteBg;
+  final Color codeBg;
 
   static const light = NerdzColors(
     muted: Color(0xff666d7c),
@@ -80,7 +86,10 @@ ThemeData buildTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: colors.border)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.border),
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: surface,
@@ -92,8 +101,14 @@ ThemeData buildTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: bg,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: colors.border)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: colors.border)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: colors.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: colors.border),
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     ),
     chipTheme: ChipThemeData(side: BorderSide(color: colors.border)),

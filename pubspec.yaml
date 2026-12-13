@@ -28,45 +28,38 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
-  flutter:
-    sdk: flutter
-  material_ui: ^1.13.0
-
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
+  cached_network_image: ^4.1.1
+  crypto: ^3.0.8
   cupertino_icons: ^1.0.8
-  http: ^1.7.0
-  flutter_secure_storage: ^11.2.0
-  flutter_web_auth_2: ^6.1.0
-  web_socket_channel: ^3.0.3
-  flutter_local_notifications: ^23.0.4
-  workmanager: ^0.10.10
   firebase_core: ^5.2.0
   firebase_messaging: ^17.1.0
-  cached_network_image: ^4.1.1
-  url_launcher: ^6.3.3
-  intl: ^0.20.3
-  provider: ^6.1.6
-  shared_preferences: ^2.5.6
-  share_plus: ^13.3.1
-  crypto: ^3.0.8
+  flutter:
+    sdk: flutter
   flutter_highlight: ^0.7.0
+  flutter_local_notifications: ^23.0.4
+  flutter_secure_storage: ^11.2.0
+  flutter_web_auth_2: ^6.1.0
+  http: ^1.7.0
+  intl: ^0.20.3
+  material_ui: ^1.13.0
+  provider: ^6.1.6
+  share_plus: ^13.3.1
+  shared_preferences: ^2.5.6
+  url_launcher: ^6.3.3
+  web_socket_channel: ^3.0.3
+  workmanager: ^0.10.10
 
 dev_dependencies:
+  dart_code_linter: ^4.4.5
   flutter_test:
     sdk: flutter
+  very_good_analysis: ^11.1.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
   # activated in the `analysis_options.yaml` file located at the root of your
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
-  flutter_lints: ^6.0.0
-
-# For information on the generic Dart part of this file, see the
-# following page: https://dart.dev/tools/pub/pubspec
-
-# The following section is specific to Flutter packages.
 flutter:
 
   # The following line ensures that the Material Icons font is

@@ -12,7 +12,7 @@ class Config {
   static const clientId = String.fromEnvironment('NERDZ_CLIENT_ID', defaultValue: '1');
 
   /// The app is a public client: the secret is not a secret, PKCE protects the code exchange.
-  static const clientSecret = String.fromEnvironment('NERDZ_CLIENT_SECRET', defaultValue: '');
+  static const clientSecret = String.fromEnvironment('NERDZ_CLIENT_SECRET');
 
   /// Must match the redirect URI of the client. The scheme is registered by the app.
   static const redirectScheme = 'eu.nerdz.app';

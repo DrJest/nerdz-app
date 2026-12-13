@@ -1,19 +1,18 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/ui/composer_page.dart';
+import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
-
-import '../api/client.dart';
-import '../api/models.dart';
-import '../nav.dart';
-import '../widgets/post_list.dart';
-import 'composer_page.dart';
 
 enum FeedFilter { all, following, italian, english }
 
 /// The home: the latest posts from users and projects.
 class FeedPage extends StatefulWidget {
-  final PostListController? controller;
+  const new({required this.controller, super.key, this.leading});
+  final PostListController controller;
   final Widget? leading;
-  const FeedPage({super.key, this.controller, this.leading});
 
   @override
   State<FeedPage> createState() => _FeedPageState();
@@ -21,9 +20,10 @@ class FeedPage extends StatefulWidget {
 
 class _FeedPageState extends State<FeedPage> {
   FeedFilter _filter = FeedFilter.all;
-  late final PostListController _list = widget.controller ?? PostListController();
+  late final PostListController _list = widget.controller;
 
-  Future<List<Post>> Function(Post?) _loader(NerdzApi api) => (older) => switch (_filter) {
+  Future<List<Post>> Function(Post?) _loader(NerdzApi api) =>
+      (older) => switch (_filter) {
         FeedFilter.all => api.home(older: older),
         FeedFilter.following => api.home(older: older, following: true),
         FeedFilter.italian => api.home(older: older, lang: 'it'),
@@ -73,7 +73,12 @@ class _FeedPageState extends State<FeedPage> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton(heroTag: 'feed-write', tooltip: 'New post', onPressed: _write, child: const Icon(Icons.edit)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'feed-write',
+        tooltip: 'New post',
+        onPressed: _write,
+        child: const Icon(Icons.edit),
+      ),
       body: PostList(
         key: ValueKey(_filter),
         controller: _list,
