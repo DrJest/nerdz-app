@@ -19,7 +19,10 @@ class NotificationsPage extends StatefulWidget {
 }
 
 class _NotificationsPageState extends State<NotificationsPage> {
-  final _items = <NotificationItem>[];
+  /// Unread first, until they are opened; then the history, newest first. Like the website.
+  final _unread = <NotificationItem>[];
+  final _history = <NotificationItem>[];
+  DateTime? _cursor;
   bool _loading = false;
   bool _done = false;
   Object? _error;
@@ -46,22 +49,23 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   Future<void> _refresh() async {
-    _items.clear();
-    _done = false;
-    await _more();
-  }
-
-  Future<void> _more() async {
-    if (_loading || _done) return;
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final page = await api.notifications(before: _items.isEmpty ? null : _items.last.time);
+      final unread = await api.notifications(unreadOnly: true, n: 100);
+      final page = await api.notifications();
       if (!mounted) return;
       setState(() {
-        _items.addAll(page);
+        _unread
+          ..clear()
+          ..addAll(unread);
+        _history
+          ..clear()
+          ..addAll(page.where((n) => n.read));
+        _cursor = page.isEmpty ? null : page.last.time;
         _done = page.length < 30;
       });
     } on Object catch (e) {
@@ -71,23 +75,59 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   }
 
+  Future<void> _more() async {
+    if (_loading || _done || _cursor == null) return;
+    setState(() => _loading = true);
+    try {
+      final page = await api.notifications(before: _cursor);
+      if (!mounted) return;
+      setState(() {
+        _history.addAll(page.where((n) => n.read));
+        _cursor = page.isEmpty ? _cursor : page.last.time;
+        _done = page.length < 30;
+      });
+    } on Object catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Moves [read] from the unread notifications to the history.
+  void _toHistory(Iterable<NotificationItem> read) {
+    final moved = read.toList();
+    for (final n in moved) {
+      n.read = true;
+    }
+    _unread.removeWhere(moved.contains);
+    _history
+      ..addAll(moved)
+      ..sort((a, b) => b.time.compareTo(a.time));
+  }
+
   Future<void> _markAllRead() async {
     try {
       final counts = await api.markRead();
       if (!mounted) return;
       context.read<NotificationCenter>().setCounts(counts);
-      setState(() {
-        for (final i in _items) {
-          i.read = true;
-        }
-      });
+      setState(() => _toHistory([..._unread]));
     } on Object catch (e) {
       if (mounted) showError(context, e);
     }
   }
 
-  void _open(NotificationItem n) {
-    setState(() => n.read = true);
+  /// Opens a notification, reading it first (with the others about the same post).
+  Future<void> _open(NotificationItem n) async {
+    if (!n.read) {
+      final center = context.read<NotificationCenter>();
+      setState(() => _toHistory(_unread.where((u) => u == n || n.samePost(u)).toList()));
+      try {
+        center.setCounts(await api.markNotificationRead(n));
+      } on Object catch (e) {
+        debugPrint('marking notification read: $e');
+      }
+      if (!mounted) return;
+    }
     switch (n.type) {
       case 'follower':
         openUser(context, n.fromId ?? n.fromName);
@@ -142,22 +182,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final unread = context.watch<NotificationCenter>().counts.notifications;
-    final nc = context.nc;
+    final rows = <Object>[
+      if (_unread.isNotEmpty) const _Header.unread(),
+      ..._unread,
+      if (_unread.isNotEmpty && _history.isNotEmpty) const _Header.history(),
+      ..._history,
+    ];
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Notifications'),
-        actions: [
-          IconButton(
-            tooltip: 'Mark all as read',
-            onPressed: unread == 0 && _items.every((i) => i.read) ? null : _markAllRead,
-            icon: const Icon(Icons.done_all),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Notifications')),
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: _items.isEmpty && !_loading
+        child: rows.isEmpty && !_loading
             ? ListView(
                 children: [
                   const SizedBox(height: 120),
@@ -167,13 +202,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     const EmptyState(icon: Icons.notifications_none, message: 'No notifications'),
                 ],
               )
-            : ListView.separated(
+            : ListView.builder(
                 controller: _scroll,
                 physics: const AlwaysScrollableScrollPhysics(),
-                itemCount: _items.length + 1,
-                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemCount: rows.length + 1,
                 itemBuilder: (context, i) {
-                  if (i == _items.length) {
+                  if (i == rows.length) {
                     return _loading
                         ? const Padding(
                             padding: EdgeInsets.all(20),
@@ -181,46 +215,136 @@ class _NotificationsPageState extends State<NotificationsPage> {
                           )
                         : const SizedBox(height: 40);
                   }
-                  final n = _items[i];
-                  final from = n.fromId == null
-                      ? null
-                      : Info(
-                          id: n.fromId!,
-                          name: '',
-                          username: n.fromName,
-                          website: '',
-                          image: '',
-                          closed: false,
-                          type: BoardType.user,
-                        );
-                  return Material(
-                    color: n.read ? Colors.transparent : Theme.of(context).colorScheme.primary.withValues(alpha: .07),
-                    child: ListTile(
-                      leading: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Avatar(info: from, label: n.boardName, size: 40),
-                          Positioned(
-                            right: -4,
-                            bottom: -4,
-                            child: Container(
-                              padding: const EdgeInsets.all(3),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(_icon(n.type), size: 13, color: Theme.of(context).colorScheme.primary),
-                            ),
-                          ),
-                        ],
-                      ),
-                      title: Text(_text(n), style: TextStyle(fontWeight: n.read ? FontWeight.normal : FontWeight.w600)),
-                      subtitle: Text(shortTime(n.time), style: TextStyle(color: nc.muted, fontSize: 12)),
-                      onTap: () => _open(n),
-                    ),
-                  );
+                  final row = rows[i];
+                  if (row is _Header) {
+                    return _HeaderRow(header: row, onMarkAllRead: row.unread ? _markAllRead : null);
+                  }
+                  final n = row as NotificationItem;
+                  return _NotificationTile(item: n, text: _text(n), icon: _icon(n.type), onTap: () => _open(n));
                 },
               ),
+      ),
+    );
+  }
+}
+
+/// A section of the list: the unread notifications, or the history.
+class _Header {
+  const new unread() : unread = true;
+  const new history() : unread = false;
+  final bool unread;
+}
+
+class _HeaderRow extends StatelessWidget {
+  const new({required this.header, this.onMarkAllRead});
+  final _Header header;
+  final VoidCallback? onMarkAllRead;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(color: context.nc.muted);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      child: Row(
+        children: [
+          Expanded(child: Text(header.unread ? 'New' : 'Earlier', style: style)),
+          if (onMarkAllRead != null)
+            TextButton.icon(
+              onPressed: onMarkAllRead,
+              icon: const Icon(Icons.done_all, size: 18),
+              label: const Text('Mark all as read'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationTile extends StatelessWidget {
+  const new({required this.item, required this.text, required this.icon, required this.onTap});
+  final NotificationItem item;
+  final String text;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = item;
+    final nc = context.nc;
+    final scheme = Theme.of(context).colorScheme;
+    final from = n.fromId == null
+        ? null
+        : Info(
+            id: n.fromId!,
+            name: '',
+            username: n.fromName,
+            website: '',
+            image: '',
+            closed: false,
+            type: BoardType.user,
+          );
+    return Material(
+      color: n.read ? Colors.transparent : scheme.primary.withValues(alpha: .07),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Avatar(info: from, label: n.boardName, size: 40),
+                  Positioned(
+                    right: -4,
+                    bottom: -4,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(color: scheme.surface, shape: BoxShape.circle),
+                      child: Icon(icon, size: 13, color: scheme.primary),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(text, style: TextStyle(fontWeight: n.read ? FontWeight.normal : FontWeight.w600)),
+                    if (n.preview.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              if (n.previewFrom.isNotEmpty)
+                                TextSpan(
+                                  text: '${n.previewFrom}: ',
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              TextSpan(text: n.preview),
+                            ],
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: nc.muted, fontSize: 13.5),
+                        ),
+                      ),
+                    const SizedBox(height: 3),
+                    Text(shortTime(n.time), style: TextStyle(color: nc.muted, fontSize: 12)),
+                  ],
+                ),
+              ),
+              if (!n.read)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, top: 6),
+                  child: CircleAvatar(radius: 4, backgroundColor: scheme.primary),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

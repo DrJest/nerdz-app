@@ -409,6 +409,8 @@ class NotificationItem {
     required this.read,
     required this.count,
     required this.others,
+    this.preview = '',
+    this.previewFrom = '',
   });
 
   factory fromJson(Map<String, dynamic> j) {
@@ -427,6 +429,8 @@ class NotificationItem {
       read: _bool(j['read']),
       count: _int(j['count']),
       others: ((j['others'] as List?) ?? []).map(_str).toList(),
+      preview: _str(j['preview']),
+      previewFrom: _str(j['previewFrom']),
     );
   }
 
@@ -443,7 +447,15 @@ class NotificationItem {
   final int count;
   final List<String> others;
 
+  /// The text the notification is about, plain: the post, the newest comment by someone else
+  /// (by [previewFrom]) or the message with the mention. Empty when it is not about a post.
+  final String preview;
+  final String previewFrom;
+
   bool get isPost => pid != 0;
+
+  /// Notifications about the same post are read together: they lead to the same page.
+  bool samePost(NotificationItem other) => isPost && other.hpid == hpid && other.boardType == boardType;
 }
 
 class Counts {

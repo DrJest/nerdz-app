@@ -55,4 +55,18 @@ void main() {
     final m = linkOrHashtag.allMatches('see https://nerdz.eu/x. and #php, not a&#39;').toList();
     expect(m.map((e) => e[0]), ['https://nerdz.eu/x', '#php']);
   });
+
+  test('notification previews follow the rules of the website', () {
+    expect(
+      notificationPreview(
+        '[commentquote=[user]a[/user]][commentquote=b]in[/commentquote]out[/commentquote] mine &amp; yours',
+      ),
+      'mine & yours',
+    );
+    expect(notificationPreview('see [spoiler]secret[/spoiler] [quote=bob]old[/quote]this'), 'see this');
+    expect(notificationPreview('[img]http://x/y.png[/img]pic [url=http://e.eu]link[/url]'), 'pic link');
+    final long = notificationPreview('è' * 300);
+    expect(long.runes.length, previewLength);
+    expect(long.endsWith('…'), isTrue);
+  });
 }

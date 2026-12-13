@@ -28,19 +28,22 @@ class LiveEvent {
   int get pid => int.tryParse('${data['pid'] ?? ''}') ?? 0;
   String get message => '${data['message'] ?? ''}';
 
-  /// Title and body of the notification shown to the user.
+  /// Title and body of the notification shown to the user: the body is the preview of the
+  /// text, like in the notification list, when the event is about a message.
   (String, String) describe() {
+    final text = notificationPreview(message);
+    String or(String fallback) => text.isEmpty ? fallback : text;
     switch (type) {
       case 'pm':
-        return (username, plainText(message, max: 200));
+        return (username, or('New message'));
       case 'user_comment':
-        return ('$username commented', plainText(message, max: 200));
+        return ('$username commented', or('New comment'));
       case 'project_comment':
-        return ('$username commented in $project', plainText(message, max: 200));
+        return ('$username commented in $project', or('New comment'));
       case 'user_post':
-        return ('New post', '$username wrote on your profile');
+        return ('$username wrote on your profile', or('New post'));
       case 'project_post':
-        return ('New post in $project', '$username wrote in $project');
+        return ('New post in $project', or('$username wrote in $project'));
       case 'follower':
         return ('New follower', '$username is following you');
       case 'project_follower':
@@ -50,7 +53,7 @@ class LiveEvent {
       case 'project_owner':
         return (project, 'You are now the owner of $project');
       case 'user_mention' || 'project_mention':
-        return ('New mention', '$username mentioned you');
+        return ('$username mentioned you', or('$username mentioned you'));
     }
     return ('NERDZ', 'You have a new notification');
   }
@@ -447,6 +450,8 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
         'username': n.fromName,
         if (n.boardType == BoardType.project) 'project': n.boardName else 'profile': n.boardName,
         if (n.pid != 0) 'pid': '${n.pid}',
+        // already plain text: escape it as a stored message, which describe() reads
+        if (n.preview.isNotEmpty) 'message': htmlEscape.convert(n.preview),
       };
       final (title, body) = LiveEvent(data).describe();
       await _show(id++, title, n.count > 1 ? '$body (+${n.count - 1})' : body, data);

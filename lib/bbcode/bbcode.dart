@@ -288,6 +288,39 @@ String plainText(String escaped, {int? max}) {
   return s;
 }
 
+/// Characters of the preview of a message in a notification.
+const previewLength = 140;
+
+/// The preview of a message in a notification, with the rules of the website and of the API:
+/// plain text without markup, quoted comments, quotes, spoilers or embeds, of at most
+/// [previewLength] characters.
+String notificationPreview(String escaped) {
+  const hidden = {'quote', 'commentquote', 'spoiler', 'img', 'video', 'youtube', 'yt', 'music', 'twitter', 'gist'};
+  final buffer = StringBuffer();
+  void walk(List<BBNode> nodes) {
+    for (final n in nodes) {
+      if (n is BBText) {
+        buffer.write(n.text);
+      } else if (n is BBTag) {
+        if (hidden.contains(n.name)) {
+          buffer.write(' ');
+        } else if (n.name == 'url' && n.arg == null || rawTags.contains(n.name)) {
+          buffer.write(n.text);
+        } else {
+          walk(n.children);
+        }
+      }
+    }
+  }
+
+  walk(parseBBCode(escaped));
+  var s = buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (s.runes.length > previewLength) {
+    s = '${String.fromCharCodes(s.runes.take(previewLength - 1)).trimRight()}…';
+  }
+  return s;
+}
+
 /// The id of a YouTube video from one of its URLs.
 String? youtubeId(String url) {
   final u = url.trim();

@@ -68,6 +68,37 @@ void main() {
   });
 
   group('live events', () {
+    test('posts and mentions show the preview of their text', () {
+      final post = LiveEvent({'type': 'user_post', 'username': 'ada', 'message': 'hi [spoiler]x[/spoiler]there'});
+      expect(post.describe(), ('ada wrote on your profile', 'hi there'));
+      final mention = LiveEvent({'type': 'project_mention', 'username': 'ada'});
+      expect(mention.describe(), ('ada mentioned you', 'ada mentioned you'));
+    });
+
+    test('notifications from the API carry the preview', () {
+      final n = NotificationItem.fromJson({
+        'type': 'user_comment',
+        'from': {'id': 5, 'username': 'ada'},
+        'board': {'type': 'user', 'id': 1, 'name': 'tester'},
+        'pid': 3,
+        'hpid': 7,
+        'time': '2026-12-13T10:00:00Z',
+        'read': false,
+        'count': 1,
+        'others': <String>[],
+        'preview': 'can you check?',
+        'previewFrom': 'ada',
+      });
+      expect((n.preview, n.previewFrom), ('can you check?', 'ada'));
+      final mention = NotificationItem.fromJson({
+        'type': 'user_mention',
+        'board': {'type': 'user', 'id': 1, 'name': 'tester'},
+        'pid': 3,
+        'hpid': 7,
+      });
+      expect(n.samePost(mention), isTrue);
+    });
+
     test('comment text and target', () {
       final data = {
         'type': 'project_comment',

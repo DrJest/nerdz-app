@@ -299,6 +299,18 @@ class NerdzApi {
 
   Future<Counts> counts() async => Counts.fromJson(_obj(await get('/me/notifications/count')));
 
+  /// Marks one notification as read; the ones about the same post are read together.
+  Future<Counts> markNotificationRead(NotificationItem n) async => Counts.fromJson(
+    _obj(
+      await post(
+        '/me/notifications/read',
+        n.isPost
+            ? {'hpid': n.hpid, 'type': n.boardType == BoardType.project ? 'project' : 'user'}
+            : {'type': n.type, 'from': n.fromId ?? 0, 'to': n.boardId},
+      ),
+    ),
+  );
+
   Future<Counts> markRead({Post? post}) async => Counts.fromJson(
     _obj(
       await this.post(
