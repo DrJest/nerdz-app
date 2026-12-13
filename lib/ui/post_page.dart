@@ -126,10 +126,12 @@ class _PostPageState extends State<PostPage> {
         if (_comments.isEmpty) {
           _comments.addAll(latest);
           _hasOlder = latest.length >= 20;
+          if (_comments.length > p.comments) p.comments = _comments.length;
         } else {
-          _comments.addAll(latest.where((c) => !known.contains(c.hcid)));
+          final added = latest.where((c) => !known.contains(c.hcid)).toList();
+          _comments.addAll(added);
+          p.comments += added.length;
         }
-        p.comments = _comments.length > p.comments ? _comments.length : p.comments;
       });
     } catch (e) {
       if (mounted) showError(context, e);
@@ -164,7 +166,6 @@ class _PostPageState extends State<PostPage> {
       await api.newComment(p, text);
       _reply.clear();
       await _loadNewest();
-      setState(() => p.comments = p.comments + 1);
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {

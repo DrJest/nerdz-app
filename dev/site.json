@@ -21,5 +21,6 @@
   "CAMO_KEY": "dev-not-a-secret",
   "MEDIA_HOST": "media.local.nerdz.eu",
   "TRUSTED_PROXIES": [],
-  "API_URL": "http://api.local.nerdz.eu:57536"
+  "API_URL": "http://api.local.nerdz.eu:57536",
+  "SITE_SCHEME": "http"
 }

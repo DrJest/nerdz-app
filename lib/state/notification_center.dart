@@ -117,7 +117,7 @@ bool get _mobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
 Future<void> _initLocal(void Function(NotificationResponse)? onTap) async {
   const settings = InitializationSettings(
-    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    android: AndroidInitializationSettings('@drawable/ic_stat_nerdz'),
     iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
     linux: LinuxInitializationSettings(defaultActionName: 'Open'),
   );
@@ -132,6 +132,8 @@ Future<void> _show(int id, String title, String body, Map<String, dynamic> paylo
       channelDescription: 'Messages, comments, mentions and followers',
       importance: Importance.high,
       priority: Priority.high,
+      icon: 'ic_stat_nerdz',
+      color: Color(0xFF6AA1FF),
     ),
     iOS: DarwinNotificationDetails(),
     linux: LinuxNotificationDetails(),
