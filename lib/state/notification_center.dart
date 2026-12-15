@@ -206,6 +206,14 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   String? _pushToken;
   int _nextId = 1;
 
+  /// The push listeners are added once: _startPush runs again when notifications are turned
+  /// back on or after a new login, and each listener would open the tapped page once more.
+  bool _pushListening = false;
+
+  /// The last page opened from a notification, and when: one tap opens one page.
+  String? _lastTap;
+  DateTime _lastTapTime = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// Set by the UI: the conversation on screen does not need a notification.
   String? openConversation;
 
@@ -334,15 +342,20 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
         _pushToken = token;
         await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
       }
-      // Registration tokens, see getToken above.
-      // ignore: deprecated_member_use
-      messaging.onTokenRefresh.listen((t) async {
-        _pushToken = t;
-        await api.registerDevice(t, Platform.isIOS ? 'ios' : 'android');
-      });
-      FirebaseMessaging.onMessageOpenedApp.listen((m) => _openData(m.data));
-      final initial = await messaging.getInitialMessage();
-      if (initial != null) Future.delayed(const Duration(milliseconds: 600), () => _openData(initial.data));
+      if (!_pushListening) {
+        _pushListening = true;
+        // Registration tokens, see getToken above.
+        // ignore: deprecated_member_use
+        messaging.onTokenRefresh.listen((t) async {
+          if (!enabled) return;
+          _pushToken = t;
+          await api.registerDevice(t, Platform.isIOS ? 'ios' : 'android');
+        });
+        FirebaseMessaging.onMessageOpenedApp.listen((m) => _openData(m.data));
+        // the notification that started the app
+        final initial = await messaging.getInitialMessage();
+        if (initial != null) Future.delayed(const Duration(milliseconds: 600), () => _openData(initial.data));
+      }
     } on Object catch (e) {
       debugPrint('push notifications unavailable: $e');
     }
@@ -357,7 +370,14 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
 
   void _openData(Map<String, dynamic> data) {
     final target = NotificationTarget.fromData(data);
-    if (target != null) _taps.add(target);
+    if (target == null) return;
+    // the same tap reported twice (by the system and by the plugin) opens one page
+    final key = jsonEncode(data);
+    final now = DateTime.now();
+    if (key == _lastTap && now.difference(_lastTapTime) < const Duration(seconds: 3)) return;
+    _lastTap = key;
+    _lastTapTime = now;
+    _taps.add(target);
   }
 
   Future<void> refresh() async {

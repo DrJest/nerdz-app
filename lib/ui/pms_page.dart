@@ -8,7 +8,6 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
-import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
@@ -59,7 +58,7 @@ class _PmsPageState extends State<PmsPage> {
   Future<void> _newConversation() async {
     final user = await showSearch<Info?>(context: context, delegate: _UserSearch(api));
     if (user != null && mounted) {
-      await push<void>(context, ConversationPage(other: user));
+      await openConversation(context, user);
       await _load();
     }
   }
@@ -130,7 +129,7 @@ class _PmsPageState extends State<PmsPage> {
                 ],
               ),
               onTap: () async {
-                await push<void>(context, ConversationPage(other: other));
+                await openConversation(context, other);
                 await _load();
                 if (context.mounted) unawaited(context.read<NotificationCenter>().refresh());
               },

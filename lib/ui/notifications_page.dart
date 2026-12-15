@@ -142,6 +142,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             n.boardType,
             n.boardId,
             n.pid,
+            boardName: n.boardName,
             at: inComments ? n.time : null,
             from: inComments ? n.fromId : null,
           );
