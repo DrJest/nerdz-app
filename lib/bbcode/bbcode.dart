@@ -133,6 +133,25 @@ String? _cleanArg(String? a) {
   return s;
 }
 
+/// The end of an argument that holds tags itself, as the website's comment quotes do:
+/// [commentquote=[user]bob[/user] [small][url="..."]→ c12[/url][/small]]. Returns the index of the
+/// `]` that closes the tag, balancing the brackets from [start], or -1 at a new line or the end.
+int _argEnd(String input, int start) {
+  var depth = 0;
+  for (var i = start; i < input.length; i++) {
+    switch (input[i]) {
+      case '\n':
+        return -1;
+      case '[':
+        depth++;
+      case ']':
+        if (depth == 0) return i;
+        depth--;
+    }
+  }
+  return -1;
+}
+
 /// Parses an (HTML-escaped) message.
 List<BBNode> parseBBCode(String escaped) {
   final input = unescapeHtml(escaped).replaceAll('\r\n', '\n');
@@ -163,7 +182,16 @@ List<BBNode> parseBBCode(String escaped) {
     final closing = m[1] == '/';
     final name = m[2]!.toLowerCase();
     // [list type="a" start="3"]: attributes are kept, unparsed, as the argument
-    final arg = _cleanArg(m[3]) ?? m[4]?.trim();
+    var arg = _cleanArg(m[3]) ?? m[4]?.trim();
+    if (m[3] != null && m[3]!.contains('[')) {
+      // the argument holds tags: it ends at the bracket that balances them
+      final argStart = m.start + m[0]!.indexOf('=') + 1;
+      final end = _argEnd(input, argStart);
+      if (end > 0) {
+        arg = _cleanArg(input.substring(argStart, end));
+        pos = end + 1;
+      }
+    }
 
     if (closing) {
       // close the nearest open tag with this name; otherwise it is text
