@@ -72,6 +72,14 @@ class SettingsPage extends StatelessWidget {
               if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
             },
           ),
+          // Google Play requires a way to delete the account from the app: it is done on the
+          // website, and this page of the terms explains how.
+          ListTile(
+            leading: Icon(Icons.person_remove_outlined, color: Theme.of(context).colorScheme.error),
+            title: const Text('Delete account'),
+            subtitle: const Text('On the website: your account and your data, for good'),
+            onTap: () => openUrl(context, '${Config.siteUrl}/terms.php#delete-account'),
+          ),
           const Divider(),
           const _Header('About'),
           ListTile(
@@ -84,6 +92,11 @@ class SettingsPage extends StatelessWidget {
             leading: const Icon(Icons.help_outline),
             title: const Text('FAQ and terms'),
             onTap: () => openUrl(context, '${Config.siteUrl}/faq.php'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('Privacy policy'),
+            onTap: () => openUrl(context, '${Config.siteUrl}/terms.php#privacy'),
           ),
         ],
       ),
