@@ -1,0 +1,7 @@
+{
+  "NERDZ_CLIENT_ID": "<id of the production OAuth2 client>",
+  "FCM_API_KEY": "",
+  "FCM_APP_ID": "",
+  "FCM_SENDER_ID": "",
+  "FCM_PROJECT_ID": ""
+}

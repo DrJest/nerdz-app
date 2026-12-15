@@ -92,6 +92,8 @@ tool/check.sh --fix    # apply dart fix and the formatter first
 tool/check.sh --build  # also build the Android debug APK
 ```
 
+The scripts in `tool/` don't need Flutter on the PATH: they take the SDK from `FLUTTER_ROOT` or from `flutter.sdk` in `android/local.properties`.
+
 ## Production
 
 1. Deploy the API and website changes this app needs:
@@ -104,7 +106,53 @@ tool/check.sh --build  # also build the Android debug APK
            'eu.nerdz.app://oauth2redirect', <owner id>);
    ```
 3. Build with `--dart-define=NERDZ_CLIENT_ID=<its id>`. The API and website URLs default to `https://api.nerdz.eu` and `https://www.nerdz.eu`.
-4. Sign the Android release with your own key. `android/app/build.gradle.kts` still uses the debug key.
+4. Build the Android release with `tool/release.sh` (below).
+
+### Releasing to Google Play
+
+Play wants an App Bundle (`.aab`) signed with an upload key. With Play App Signing, which you turn on when you create the app, Google keeps the key that signs what users install, so a lost upload key can be reset.
+
+**Once**: create the upload key, outside the repository, and keep it and its password safe:
+
+```sh
+keytool -genkey -v -keystore ~/nerdz-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+```
+
+and write `android/key.properties` (ignored by git):
+
+```properties
+storePassword=…
+keyPassword=…
+keyAlias=upload
+storeFile=/home/you/nerdz-upload.jks
+```
+
+Without `key.properties` release builds are signed with the debug key, so `flutter run --release` still works, but Play refuses them.
+
+**Each release**, locally:
+
+```sh
+cp release.example.json release.json   # once: the production NERDZ_CLIENT_ID and the FCM_* values
+tool/release.sh                        # checks, then build/app/outputs/bundle/release/app-release.aab
+```
+
+The version comes from `pubspec.yaml` (or `--version X.Y.Z`); the version code is `MAJOR*1000000 + MINOR*1000 + PATCH`. Play refuses a version code it has already seen, so every upload needs a new version. The script refuses to build without the upload key and checks the signature of the bundle.
+
+Upload the bundle in the Play Console, together with `build/app/outputs/mapping/release/mapping.txt` to deobfuscate crash reports.
+
+**From CI**: push a tag `vX.Y.Z` and `.github/workflows/release.yml` builds version X.Y.Z with the same script, keeps the bundle and the mapping as artifacts of the run and, when a service account is set, uploads them to the internal testing track. Settings → Secrets and variables → Actions (or the `release` environment):
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `ANDROID_UPLOAD_KEYSTORE_BASE64` | secret | `base64 -w0 ~/nerdz-upload.jks` |
+| `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_PASSWORD` | secrets | the passwords |
+| `ANDROID_UPLOAD_KEY_ALIAS` | secret | `upload` |
+| `NERDZ_CLIENT_ID` | variable | the production OAuth2 client id |
+| `FCM_API_KEY`, `FCM_APP_ID`, `FCM_SENDER_ID`, `FCM_PROJECT_ID` | secrets | optional: push notifications |
+| `PLAY_SERVICE_ACCOUNT_JSON` | secret | optional: the JSON key of a Google Cloud service account invited in Play Console → Users and permissions with the release permissions of the app |
+| `PLAY_RELEASE_STATUS` | variable | optional: `draft` (default) or `completed` |
+
+The Play API cannot create an app's first release: upload the first bundle by hand. Until the app is published, uploads must stay drafts (the default); then set `PLAY_RELEASE_STATUS` to `completed` so they go out to the internal testers at once. Promote a release from internal testing to closed testing and production in the Play Console.
 
 ## Code
 
