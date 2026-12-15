@@ -11,34 +11,67 @@ import 'package:url_launcher/url_launcher.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
-Future<T?> push<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+/// Opens [page]. A page with a [name] (what it shows: a post, a conversation) is not opened on
+/// top of itself: back leads to the page before it, not to a copy.
+Future<T?> push<T>(BuildContext context, Widget page, {String? name}) {
+  final nav = Navigator.of(context);
+  if (name != null && _top(nav) == name) return Future<T?>.value();
+  return nav.push<T>(
+    MaterialPageRoute(
+      builder: (_) => page,
+      settings: RouteSettings(name: name),
+    ),
+  );
+}
+
+/// The name of the page on top (popUntil with a predicate that is true at once pops nothing).
+String? _top(NavigatorState nav) {
+  String? name;
+  nav.popUntil((route) {
+    name = route.settings.name;
+    return true;
+  });
+  return name;
+}
+
+/// The name of a post's page: its board (name or id) and pid.
+String postPageName(BoardType type, Object board, int pid) =>
+    'post:${type == BoardType.project ? 'project' : 'user'}:${'$board'.toLowerCase()}:$pid';
+
+/// The name of the conversation with [username].
+String conversationPageName(String username) => 'pm:${username.toLowerCase()}';
 
 void openUser(BuildContext context, Object idOrName) => push<void>(context, ProfilePage(id: idOrName));
 
 void openProject(BuildContext context, Object idOrName) => push<void>(context, ProjectPage(id: idOrName));
 
-void openPost(BuildContext context, Post post, {bool focusComment = false}) =>
-    push<void>(context, PostPage(post: post, focusComment: focusComment));
+void openPost(BuildContext context, Post post, {bool focusComment = false}) => push<void>(
+  context,
+  PostPage(post: post, focusComment: focusComment),
+  name: postPageName(post.type, post.to.handle, post.pid),
+);
 
-/// Opens a post by reference. [at] and its author ([from], or [fromName]) name the comment a
-/// notification is about: the page scrolls to it.
+/// Opens a post by reference. [boardName] names its page when [board] is an id. [at] and its
+/// author ([from], or [fromName]) name the comment a notification is about: the page scrolls to it.
 void openPostRef(
   BuildContext context,
   BoardType type,
   Object board,
   int pid, {
+  String? boardName,
   DateTime? at,
   int? from,
   String? fromName,
 }) => push<void>(
   context,
   PostPage.ref(type: type, board: board, pid: pid, focusAt: at, focusFrom: from, focusFromName: fromName),
+  name: postPageName(type, boardName ?? board, pid),
 );
 
 void openHashtag(BuildContext context, String tag) => push<void>(context, SearchPage(initialQuery: '#$tag'));
 
-void openConversation(BuildContext context, Info user) => push<void>(context, ConversationPage(other: user));
+Future<void> openConversation(BuildContext context, Info user) =>
+    push<void>(context, ConversationPage(other: user), name: conversationPageName(user.username));
 
 /// NERDZ links are opened in the app: /user. /user.12 /project: /project:12
 bool _openInternal(BuildContext context, Uri uri) {
