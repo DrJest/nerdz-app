@@ -21,8 +21,20 @@ void openProject(BuildContext context, Object idOrName) => push<void>(context, P
 void openPost(BuildContext context, Post post, {bool focusComment = false}) =>
     push<void>(context, PostPage(post: post, focusComment: focusComment));
 
-void openPostRef(BuildContext context, BoardType type, Object board, int pid) =>
-    push<void>(context, PostPage.ref(type: type, board: board, pid: pid));
+/// Opens a post by reference. [at] and its author ([from], or [fromName]) name the comment a
+/// notification is about: the page scrolls to it.
+void openPostRef(
+  BuildContext context,
+  BoardType type,
+  Object board,
+  int pid, {
+  DateTime? at,
+  int? from,
+  String? fromName,
+}) => push<void>(
+  context,
+  PostPage.ref(type: type, board: board, pid: pid, focusAt: at, focusFrom: from, focusFromName: fromName),
+);
 
 void openHashtag(BuildContext context, String tag) => push<void>(context, SearchPage(initialQuery: '#$tag'));
 

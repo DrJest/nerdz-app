@@ -28,6 +28,12 @@ class LiveEvent {
   int get pid => int.tryParse('${data['pid'] ?? ''}') ?? 0;
   String get message => '${data['message'] ?? ''}';
 
+  /// When what is notified happened: the comment's time for the comments.
+  DateTime? get time {
+    final ts = double.tryParse('${data['timestamp'] ?? ''}');
+    return ts == null ? null : DateTime.fromMicrosecondsSinceEpoch((ts * 1e6).round(), isUtc: true).toLocal();
+  }
+
   /// Title and body of the notification shown to the user: the body is the preview of the
   /// text, like in the notification list, when the event is about a message.
   (String, String) describe() {
@@ -68,10 +74,14 @@ sealed class NotificationTarget {
     switch (e.type) {
       case 'pm':
         return ConversationTarget(e.username);
-      case 'user_comment' || 'user_post' || 'user_mention':
+      case 'user_post':
         return PostTarget(BoardType.user, e.profile, e.pid);
-      case 'project_comment' || 'project_post' || 'project_mention':
+      case 'project_post':
         return PostTarget(BoardType.project, e.project, e.pid);
+      case 'user_comment' || 'user_mention':
+        return PostTarget(BoardType.user, e.profile, e.pid, at: e.time, username: e.username);
+      case 'project_comment' || 'project_mention':
+        return PostTarget(BoardType.project, e.project, e.pid, at: e.time, username: e.username);
       case 'follower':
         return UserTarget(e.username);
       case 'project_follower' || 'project_member' || 'project_owner':
@@ -89,10 +99,14 @@ class ConversationTarget extends NotificationTarget {
 }
 
 class PostTarget extends NotificationTarget {
-  const new(this.type, this.board, this.pid);
+  const new(this.type, this.board, this.pid, {this.at, this.username});
   final BoardType type;
   final String board;
   final int pid;
+
+  /// The time of the comment (or mention) the notification is about, and its author.
+  final DateTime? at;
+  final String? username;
 }
 
 class UserTarget extends NotificationTarget {
