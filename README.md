@@ -96,15 +96,13 @@ The scripts in `tool/` don't need Flutter on the PATH: they take the SDK from `F
 
 ## Production
 
-1. Deploy the API and website changes this app needs:
-   - the API branch `mobile-app`, with its migration `db/migrations/001_mobile_app.sql`;
-   - the website branch `mobile-app-oauth`.
-2. Register the app as an OAuth2 client with every scope and no secret:
-   ```sql
-   INSERT INTO oauth2_clients(name, description, scope, secret, redirect_uri, user_id)
-   VALUES ('NERDZ App', 'The official NERDZ app for Android and iOS', 'base:read,write', '',
-           'eu.nerdz.app://oauth2redirect', <owner id>);
-   ```
+1. Deploy the API and website changes this app needs, with the API migrations in `db/migrations/`.
+2. Register the app on the website, in Settings → Applications → Create:
+   - type **Mobile, desktop or browser app** (a public client: no secret, PKCE);
+   - redirect URI `eu.nerdz.app://oauth2redirect`;
+   - every scope (`base:read` and `base:write`).
+
+   Its Client ID is the `NERDZ_CLIENT_ID` of the build. Public clients need the API migration `db/migrations/002_public_oauth2_clients.sql` and the website change that adds the client type.
 3. Build with `--dart-define=NERDZ_CLIENT_ID=<its id>`. The API and website URLs default to `https://api.nerdz.eu` and `https://www.nerdz.eu`.
 4. Build the Android release with `tool/release.sh` (below).
 
