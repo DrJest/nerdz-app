@@ -6,6 +6,7 @@
 #   tool/check.sh --build  also build the Android debug APK
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tool/flutter_env.sh
 
 fix=0
 build=0
