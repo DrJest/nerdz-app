@@ -27,6 +27,26 @@ void main() {
     expect(plainText('[b]open [foo]x[/foo] [/i]'), '[b]open [foo]x[/foo] [/i]');
   });
 
+  test('comment quotes of the website: the argument holds tags', () {
+    const url = 'https://www.nerdz.eu/Nerdz:223#c25014';
+    final nodes = parseBBCode(
+      '[commentquote=[user]nessuno[/user] [small][url=&quot;$url&quot;]→ c25014[/url][/small]]Avrei hostato postfix[/commentquote]oppure il recupero',
+    );
+    final quote = nodes.first as BBTag;
+    expect(quote.name, 'commentquote');
+    expect(
+      quote.arg,
+      '[user]nessuno[/user] [small][url="https://www.nerdz.eu/Nerdz:223#c25014"]→ c25014[/url][/small]',
+    );
+    expect(quote.text, 'Avrei hostato postfix');
+    expect((nodes.last as BBText).text, 'oppure il recupero');
+
+    final header = parseBBCode(quote.arg!);
+    expect((header.first as BBTag).text, 'nessuno');
+    // with unbalanced brackets the argument ends at the first ], as before
+    expect((parseBBCode('[quote=a[b]x[/quote]').first as BBTag).arg, 'a[b');
+  });
+
   test('quotes with arguments, url with quotes', () {
     final nodes = parseBBCode('[quote=linus]Talk is cheap.[/quote][url=&quot;https://a.b&quot;]link[/url]');
     expect((nodes.first as BBTag).arg, 'linus');

@@ -322,7 +322,13 @@ class _Builder {
         block(_Code(code: t.text, lang: t.arg ?? ''));
       case 'quote' || 'commentquote':
         final inner = _Builder(context, recognizers, base)..walk(t.children, base);
-        final who = t.arg == null ? '' : plainText(t.arg!);
+        // a comment quote names its author and links the comment:
+        // [commentquote=[user]bob[/user] [small][url="https://.../bob.12#c34"]→ c34[/url][/small]]
+        final header = t.arg == null ? const <BBNode>[] : parseBBCode(t.arg!);
+        final user = header.whereType<BBTag>().where((h) => h.name == 'user').firstOrNull;
+        final source = _find(header, 'url');
+        final who = user != null ? user.text.trim() : (source != null ? '' : plainText(t.arg ?? ''));
+        final muted = base.copyWith(color: nc.muted, fontWeight: FontWeight.w600, fontSize: 12.5);
         block(
           Container(
             decoration: BoxDecoration(
@@ -334,13 +340,24 @@ class _Builder {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (who.isNotEmpty)
-                  GestureDetector(
-                    onTap: () => openUser(context, who),
-                    child: Text(
-                      '$who wrote:',
-                      style: base.copyWith(color: nc.muted, fontWeight: FontWeight.w600, fontSize: 12.5),
-                    ),
+                if (who.isNotEmpty || source != null)
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      if (who.isNotEmpty)
+                        GestureDetector(
+                          onTap: () => openUser(context, who),
+                          child: Text('$who wrote:', style: muted),
+                        ),
+                      if (source?.arg != null)
+                        GestureDetector(
+                          onTap: () => openUrl(context, source.arg!),
+                          child: Text(
+                            source!.text.trim(),
+                            style: muted.copyWith(color: Theme.of(context).colorScheme.primary),
+                          ),
+                        ),
+                    ],
                   ),
                 ...inner.finish(),
               ],
@@ -613,4 +630,14 @@ class _SpoilerState extends State<_Spoiler> {
       ),
     );
   }
+}
+
+/// The first tag named [name] in [nodes], at any depth.
+BBTag? _find(List<BBNode> nodes, String name) {
+  for (final n in nodes.whereType<BBTag>()) {
+    if (n.name == name) return n;
+    final inner = _find(n.children, name);
+    if (inner != null) return inner;
+  }
+  return null;
 }
