@@ -16,17 +16,36 @@ import 'package:provider/provider.dart';
 
 /// A post with its comments.
 class PostPage extends StatefulWidget {
-  const new({super.key, required Post this.post, this.focusComment = false}) : type = null, board = null, pid = null;
+  const new({super.key, required Post this.post, this.focusComment = false})
+    : type = null,
+      board = null,
+      pid = null,
+      focusAt = null,
+      focusFrom = null,
+      focusFromName = null;
 
-  const new ref({super.key, required BoardType this.type, required Object this.board, required int this.pid})
-    : post = null,
-      focusComment = false;
+  const new ref({
+    super.key,
+    required BoardType this.type,
+    required Object this.board,
+    required int this.pid,
+    this.focusAt,
+    this.focusFrom,
+    this.focusFromName,
+  }) : post = null,
+       focusComment = false;
 
   final Post? post;
   final BoardType? type;
   final Object? board;
   final int? pid;
   final bool focusComment;
+
+  /// The comment to scroll to: the one a notification is about, written (or last extended) at
+  /// [focusAt] by [focusFrom] (an id) or [focusFromName].
+  final DateTime? focusAt;
+  final int? focusFrom;
+  final String? focusFromName;
 
   @override
   State<PostPage> createState() => _PostPageState();
@@ -44,6 +63,9 @@ class _PostPageState extends State<PostPage> {
   StreamSubscription<LiveEvent>? _live;
   late final NotificationCenter _center;
   String? _openKey;
+  final _scroll = ScrollController();
+  final GlobalKey<State<StatefulWidget>> _focusKey = GlobalKey();
+  int? _focusHcid;
 
   NerdzApi get api => context.read<NerdzApi>();
 
@@ -65,6 +87,7 @@ class _PostPageState extends State<PostPage> {
     if (_openKey != null && _center.openPost == _openKey) _center.openPost = null;
     _reply.dispose();
     _replyFocus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -105,6 +128,7 @@ class _PostPageState extends State<PostPage> {
       if (mounted) setState(() {});
       await _loadNewest();
       await _markRead();
+      if (widget.focusAt != null && _focusHcid == null) await _focusNotified();
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -124,6 +148,10 @@ class _PostPageState extends State<PostPage> {
           _hasOlder = latest.length >= 20;
           if (_comments.length > p.comments) p.comments = _comments.length;
         } else {
+          // a comment already shown may have grown: its author's next comment is appended to it
+          for (final c in latest.where((c) => known.contains(c.hcid))) {
+            _comments[_comments.indexWhere((o) => o.hcid == c.hcid)] = c;
+          }
           final added = latest.where((c) => !known.contains(c.hcid)).toList();
           _comments.addAll(added);
           p.comments += added.length;
@@ -134,6 +162,53 @@ class _PostPageState extends State<PostPage> {
     } finally {
       if (mounted) setState(() => _loadingComments = false);
     }
+  }
+
+  /// The comment the notification is about: the author's comment of that time. A comment that
+  /// was extended later has a later time; the first comment from then on is the next best.
+  /// Mentions in the post itself match no comment: the page stays on the post.
+  Comment? _notified() {
+    final at = widget.focusAt!;
+    bool byAuthor(Comment c) =>
+        (widget.focusFrom == null && widget.focusFromName == null) ||
+        c.from.id == widget.focusFrom ||
+        c.from.username.toLowerCase() == widget.focusFromName?.toLowerCase();
+    for (final c in _comments) {
+      if (byAuthor(c) && c.time.difference(at).abs() < const Duration(seconds: 2)) return c;
+    }
+    final from = at.subtract(const Duration(seconds: 1));
+    for (final c in _comments) {
+      if (byAuthor(c) && !c.time.isBefore(from)) return c;
+    }
+    return null;
+  }
+
+  /// Scrolls to the comment the notification is about, loading older comments until it is there.
+  Future<void> _focusNotified() async {
+    var target = _notified();
+    for (var page = 0; target == null && page < 5 && _hasOlder && _comments.isNotEmpty; page++) {
+      if (_comments.first.time.isBefore(widget.focusAt!)) break;
+      await _loadOlder();
+      if (!mounted) return;
+      target = _notified();
+    }
+    if (target == null || !mounted) return;
+    setState(() => _focusHcid = target!.hcid);
+    // the list builds what is near the screen: move down until the comment is built
+    for (var i = 0; i < 50 && mounted && _focusKey.currentContext == null; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!_scroll.hasClients || _focusKey.currentContext != null) break;
+      final pos = _scroll.position;
+      if (pos.pixels >= pos.maxScrollExtent) break;
+      _scroll.jumpTo((pos.pixels + pos.viewportDimension).clamp(0, pos.maxScrollExtent));
+    }
+    final ctx = _focusKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      await Scrollable.ensureVisible(ctx, alignment: 0.2, duration: const Duration(milliseconds: 300));
+    }
+    Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _focusHcid = null);
+    });
   }
 
   Future<void> _loadOlder() async {
@@ -250,6 +325,7 @@ class _PostPageState extends State<PostPage> {
                       await _load();
                     },
                     child: ListView(
+                      controller: _scroll,
                       padding: const EdgeInsets.only(bottom: 16),
                       children: [
                         PostCard(post: p, full: true, onChanged: () => setState(() {})),
@@ -262,7 +338,8 @@ class _PostPageState extends State<PostPage> {
                           ),
                         for (final c in _comments)
                           _CommentTile(
-                            key: ValueKey(c.hcid),
+                            key: c.hcid == _focusHcid ? _focusKey : ValueKey(c.hcid),
+                            highlight: c.hcid == _focusHcid,
                             comment: c,
                             onVote: (v) => _voteComment(c, v),
                             onMenu: (a) => _commentMenu(c, a),
@@ -339,9 +416,10 @@ class _PostPageState extends State<PostPage> {
 }
 
 class _CommentTile extends StatelessWidget {
-  const new({super.key, required this.comment, required this.onVote, required this.onMenu});
+  const new({super.key, required this.comment, required this.onVote, required this.onMenu, this.highlight = false});
 
   final Comment comment;
+  final bool highlight;
   final void Function(int) onVote;
   final void Function(String) onMenu;
 
@@ -349,13 +427,16 @@ class _CommentTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final nc = context.nc;
     final c = comment;
-    return Container(
+    final scheme = Theme.of(context).colorScheme;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 600),
       margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       padding: const EdgeInsets.fromLTRB(10, 8, 2, 2),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        // the comment a notification led to stands out for a moment
+        color: highlight ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.12), scheme.surface) : scheme.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: nc.border),
+        border: Border.all(color: highlight ? scheme.primary : nc.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

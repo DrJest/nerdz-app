@@ -135,7 +135,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
         openProject(context, n.boardId);
       default:
         if (n.isPost) {
-          openPostRef(context, n.boardType, n.boardId, n.pid);
+          // to the comment the notification is about: comments and mentions are timed like it
+          final inComments = n.type != 'user_post' && n.type != 'project_post';
+          openPostRef(
+            context,
+            n.boardType,
+            n.boardId,
+            n.pid,
+            at: inComments ? n.time : null,
+            from: inComments ? n.fromId : null,
+          );
         } else if (n.fromId != null) {
           openUser(context, n.fromId!);
         }

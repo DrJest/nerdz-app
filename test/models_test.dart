@@ -120,6 +120,30 @@ void main() {
       );
     });
 
+    test('a comment leads to itself: its time and author; a post to the post', () {
+      final t = NotificationTarget.fromData({
+        'type': 'user_comment',
+        'username': 'ada',
+        'profile': 'tester',
+        'pid': '5',
+        'timestamp': '1765802734.527705',
+      });
+      expect(
+        t,
+        isA<PostTarget>()
+            .having((p) => p.at?.toUtc(), 'at', DateTime.utc(2025, 12, 15, 12, 45, 34, 527, 705))
+            .having((p) => p.username, 'username', 'ada'),
+      );
+      final post = NotificationTarget.fromData({
+        'type': 'user_post',
+        'username': 'ada',
+        'profile': 'tester',
+        'pid': '6',
+        'timestamp': '1765802734',
+      });
+      expect(post, isA<PostTarget>().having((p) => p.at, 'at', isNull));
+    });
+
     test('a private message opens the conversation', () {
       final t = NotificationTarget.fromData({'type': 'pm', 'username': 'linus', 'message': 'ping'});
       expect(t, isA<ConversationTarget>());
