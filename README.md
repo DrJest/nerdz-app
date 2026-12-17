@@ -44,7 +44,7 @@ There are three channels, from fastest to the fallback:
    - The app registers its token (FCM) or its endpoint and keys (UnifiedPush) at `POST /v1/me/devices`.
 3. **Periodic check** when push is not configured, or the phone has no UnifiedPush distributor.
    - Every 15 minutes, WorkManager on Android and BGTaskScheduler on iOS fetch the unread notifications and show the new ones.
-   - Settings says why notifications are not instant. When the app comes back to the foreground, it tries to register again, for instance after the user installs ntfy.
+   - Settings says why notifications are not instant. When the app comes back to the foreground without a registration, it tries again: for instance after the user installs ntfy, or opens it for the first time (until then Android does not deliver it the request).
 
 On Linux there is only the websocket: notifications arrive while the app is open.
 

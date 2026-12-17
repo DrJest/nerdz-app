@@ -534,8 +534,9 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
         _attempt = 0;
         _connect();
       }
-      // the user may have installed or set up the distributor meanwhile
-      if (enabled && _running && usesPush && pushProblem != null && _mobile) _startPush();
+      // not registered yet: the user may have installed or set up the distributor meanwhile, or
+      // it lost the request (an app never opened gets no broadcasts: ntfy just installed)
+      if (enabled && _running && usesPush && !pushActive && _mobile) _startPush();
     }
   }
 
