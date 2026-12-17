@@ -44,6 +44,8 @@ There are three channels, from fastest to the fallback:
 3. **Periodic check** when push is not configured.
    - Every 15 minutes, WorkManager on Android and BGTaskScheduler on iOS fetch the unread notifications and show the new ones.
 
+On Linux there is only the websocket: notifications arrive while the app is open.
+
 To enable push:
 1. Create a Firebase project with the Android app `eu.nerdz.app` and the iOS app `eu.nerdz.app`.
 2. Build with `--dart-define=FCM_API_KEY=… FCM_APP_ID=… FCM_SENDER_ID=… FCM_PROJECT_ID=…`.
@@ -179,12 +181,22 @@ The build runs on a copy, so the checkout is not changed.
 
 Losing the APK key means users must uninstall the app to update it; losing the repository key means they must add the repository again. Keep both backed up.
 
+### Linux
+
+On every `vX.Y.Z` tag the `linux` job of the release workflow builds the app on Ubuntu 22.04, so it runs on glibc 2.34 and newer (Ubuntu 22.04, Debian 12, Fedora 35 and later), and attaches `nerdz-X.Y.Z-linux-x64.tar.gz` to the GitHub release. To install it for the current user, in `~/.local`, with a menu entry:
+
+```sh
+tar xf nerdz-X.Y.Z-linux-x64.tar.gz && nerdz/install.sh
+```
+
+The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring that implements the Secret Service (GNOME Keyring, KWallet, KeePassXC), where it keeps the login. `tool/linux-package.sh` builds the same tarball locally; building needs `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev` (Debian/Ubuntu names).
+
 ## Code
 
 | Path | Contents |
 | --- | --- |
 | `lib/config.dart` | build-time configuration (`--dart-define`) |
-| `lib/api/` | OAuth2 + PKCE (`auth.dart`), the REST client with token refresh (`client.dart`), models |
+| `lib/api/` | OAuth2 + PKCE (`auth.dart`), the REST client with token refresh (`client.dart`), the Secret Service client for the login on Linux (`keyring.dart`), models |
 | `lib/bbcode/` | BBCode parser |
 | `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), push (`push.dart`, `push_none.dart` without Firebase) |
 | `lib/widgets/` | message renderer, post card, post list, BBCode editor, avatar |
