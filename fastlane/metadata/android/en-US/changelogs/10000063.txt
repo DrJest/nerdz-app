@@ -1,0 +1,3 @@
+Instant notifications in the F-Droid build: install a UnifiedPush distributor, such as ntfy, and NERDZ delivers through it. Without one, the app keeps checking every 15 minutes.
+Smaller F-Droid downloads: one APK per processor type, built reproducibly.
+NERDZ is now also available for Linux, on the GitHub release.
