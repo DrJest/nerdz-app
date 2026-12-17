@@ -129,16 +129,7 @@ jobs:
       - name: GitHub release with the APKs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            notes="fastlane/metadata/android/en-US/changelogs/$(($(tool/version.sh | cut -d' ' -f2) * 10 + 3)).txt"
-            if [[ -f $notes ]]; then
-              gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$notes"
-            else
-              gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
-            fi
-          fi
-          gh release upload "$GITHUB_REF_NAME" build/fdroid/eu.nerdz.app_*.apk --clobber
+        run: tool/github-release.sh "$GITHUB_REF_NAME" build/fdroid/eu.nerdz.app_*.apk
 
       - name: Repository, index signed
         env:
@@ -188,15 +179,10 @@ jobs:
       - name: Package
         run: tool/linux-package.sh
 
-      # the release may be created at the same time by another job of this workflow
       - name: GitHub release with the package
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes ||
-            gh release view "$GITHUB_REF_NAME" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" build/linux/nerdz-*-linux-x64.tar.gz --clobber
+        run: tool/github-release.sh "$GITHUB_REF_NAME" build/linux/nerdz-*-linux-x64.tar.gz
 
   ios:
     name: iOS build (no signing)
