@@ -10,8 +10,10 @@ import 'package:nerdz/ui/login_page.dart';
 import 'package:nerdz/ui/shell.dart';
 import 'package:provider/provider.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // started by the push service to deliver a notification: no app
+  if (await NotificationCenter.runInBackground(args)) return;
   await NotificationCenter.initialize();
   final api = NerdzApi();
   final app = AppState(api);

@@ -33,11 +33,13 @@ class SettingsPage extends StatelessWidget {
           const _Header('Notifications'),
           SwitchListTile(
             title: const Text('System notifications'),
-            subtitle: Text(
-              center.usesPush
-                  ? 'Push notifications for messages, comments, mentions and followers'
-                  : 'Shown while the app is open, and checked every 15 minutes in background',
-            ),
+            subtitle: Text(switch (center) {
+              NotificationCenter(pushActive: true) =>
+                'Instant notifications for messages, comments, mentions and followers',
+              NotificationCenter(usesPush: true, pushProblem: final String problem) =>
+                '$problem. Until then they are shown while the app is open, and checked every 15 minutes in background',
+              _ => 'Shown while the app is open, and checked every 15 minutes in background',
+            }),
             value: app.notificationsEnabled,
             onChanged: (v) async {
               await app.setNotificationsEnabled(v);

@@ -38,11 +38,13 @@ There are three channels, from fastest to the fallback:
 1. **Websocket** (`/v1/stream/me/notifications`) while the app is open.
    - Badges, lists and open pages update live.
    - A system notification is shown, except for the conversation or post already on screen.
-2. **Push notifications (FCM)** when the app is in background or closed.
-   - The API sends them when a service account is configured (`FCMServiceAccountFile` in the API configuration).
-   - The app registers its token at `POST /v1/me/devices`.
-3. **Periodic check** when push is not configured.
+2. **Push notifications** when the app is in background or closed.
+   - **FCM** in the Google Play and App Store builds. The API sends them when a service account is configured (`FCMServiceAccountFile` in the API configuration).
+   - **UnifiedPush** in the F-Droid build, through the distributor installed on the phone (ntfy, for instance). The API sends Web Push messages, encrypted for the app and signed with its VAPID key (`VAPIDKeyFile` in the API configuration). The app gets the key from `GET /v1/me/devices/vapid`. If the app is closed, the distributor starts it in background (`main` with `--unifiedpush-bg`), and it shows the notification.
+   - The app registers its token (FCM) or its endpoint and keys (UnifiedPush) at `POST /v1/me/devices`.
+3. **Periodic check** when push is not configured, or the phone has no UnifiedPush distributor.
    - Every 15 minutes, WorkManager on Android and BGTaskScheduler on iOS fetch the unread notifications and show the new ones.
+   - Settings says why notifications are not instant. When the app comes back to the foreground, it tries to register again, for instance after the user installs ntfy.
 
 On Linux there is only the websocket: notifications arrive while the app is open.
 
@@ -158,7 +160,7 @@ The Play API cannot create an app's first release: upload the first bundle by ha
 
 F-Droid builds the app from source with a recipe that `tool/fdroid-recipe.sh` prints (`metadata/eu.nerdz.app.yml` of [fdroiddata](https://gitlab.com/fdroid/fdroiddata), where the copy that counts lives) and finds new versions by their `vX.Y.Z` tags and the version in `pubspec.yaml`.
 
-Its build has no Firebase: `tool/fdroid-prepare.sh` replaces `lib/state/push.dart` with `lib/state/push_none.dart`, removes the Firebase packages and settings, and leaves the APK unsigned. Without push, the app checks for new notifications every 15 minutes in background. The store listing is in `fastlane/metadata/android/`.
+Its build has no Firebase: `tool/fdroid-prepare.sh` replaces `lib/state/push.dart` with `lib/state/push_unifiedpush.dart`, removes the Firebase packages and settings, and leaves the APK unsigned. Push notifications come through UnifiedPush; without a distributor, the app checks for new notifications every 15 minutes in background. The store listing is in `fastlane/metadata/android/`.
 
 There is one APK per ABI, each with its own version code: `10*CODE + 1` (armeabi-v7a), `+ 2` (arm64-v8a), `+ 3` (x86_64), where `CODE` is the one of `pubspec.yaml`. F-Droid shows a changelog per version code: write the one of a version in `fastlane/metadata/android/en-US/changelogs/<10*CODE + 3>.txt` and link the other two codes to it (`ln -s 10000063.txt 10000061.txt`, the same for `…62`). The release workflow uses it as the notes of the GitHub release.
 
@@ -202,7 +204,7 @@ The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring that implement
 | `lib/config.dart` | build-time configuration (`--dart-define`) |
 | `lib/api/` | OAuth2 + PKCE (`auth.dart`), the REST client with token refresh (`client.dart`), the Secret Service client for the login on Linux (`keyring.dart`), models |
 | `lib/bbcode/` | BBCode parser |
-| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), push (`push.dart`, `push_none.dart` without Firebase) |
+| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), push (`push.dart` through FCM, `push_unifiedpush.dart` through UnifiedPush in the F-Droid build, `push_device.dart` what they share) |
 | `lib/widgets/` | message renderer, post card, post list, BBCode editor, avatar |
 | `lib/ui/` | the pages |
 | `dev/` | the local NERDZ stack |
