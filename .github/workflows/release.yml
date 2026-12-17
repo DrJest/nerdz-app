@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag vX.Y.Z to build the signed App Bundle of version X.Y.Z and, when a Play service
 # account is configured, upload it to the internal testing track. See "Releasing to Google Play"
-# in the README for the secrets and variables.
+# in the README for the secrets and variables. The iOS app is built too, unsigned, to check that
+# it still builds.
 on:
   push:
     tags: ['v*.*.*']
@@ -83,3 +84,18 @@ jobs:
           # "draft" until the app has been published once; then set the variable to "completed"
           status: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
+
+  ios:
+    name: iOS build (no signing)
+    runs-on: macos-latest
+    # the hosted macOS runners are often out of capacity and the job is cancelled before it starts:
+    # that must not fail the release of the Android app
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+      - run: flutter build ios --debug --no-codesign
