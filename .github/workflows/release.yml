@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag vX.Y.Z to build the signed App Bundle of version X.Y.Z and, when a Play service
 # account is configured, upload it to the internal testing track. See "Releasing to Google Play"
-# in the README for the secrets and variables. The iOS app is built too, unsigned, to check that
+# in the README for the secrets and variables. The F-Droid flavour goes to the repository of
+# fdroid.nerdz.eu ("F-Droid" in the README). The iOS app is built too, unsigned, to check that
 # it still builds.
 on:
   push:
@@ -21,6 +22,11 @@ jobs:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
     steps:
       - uses: actions/checkout@v4
+
+      # F-Droid reads the version from pubspec.yaml: it must be the one of the tag
+      - name: Version of pubspec.yaml
+        run: tool/version.sh --check "${GITHUB_REF_NAME#v}"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -84,6 +90,73 @@ jobs:
           # "draft" until the app has been published once; then set the variable to "completed"
           status: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
+
+  fdroid:
+    name: F-Droid repository (fdroid.nerdz.eu)
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version of pubspec.yaml
+        run: tool/version.sh --check "${GITHUB_REF_NAME#v}"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-37.0 build-tools;36.0.0 platform-tools
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Keys
+        env:
+          APK_KEYSTORE_BASE64: ${{ secrets.FDROID_APK_KEYSTORE_BASE64 }}
+          APK_PASSWORD: ${{ secrets.FDROID_APK_PASSWORD }}
+          REPO_KEYSTORE_BASE64: ${{ secrets.FDROID_REPO_KEYSTORE_BASE64 }}
+          DEPLOY_SSH_KEY: ${{ secrets.FDROID_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.FDROID_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          base64 -d <<< "$APK_KEYSTORE_BASE64" > "$RUNNER_TEMP/fdroid-apk.jks"
+          {
+            echo "storePassword=$APK_PASSWORD"
+            echo "keyPassword=$APK_PASSWORD"
+            echo "keyAlias=nerdz-fdroid"
+            echo "storeFile=$RUNNER_TEMP/fdroid-apk.jks"
+          } > "$RUNNER_TEMP/fdroid-apk.properties"
+          base64 -d <<< "$REPO_KEYSTORE_BASE64" > "$RUNNER_TEMP/fdroid-repo.jks"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/fdroid-deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/fdroid-known-hosts"
+
+      - name: APK without Firebase, signed
+        run: tool/fdroid-build.sh --key-properties "$RUNNER_TEMP/fdroid-apk.properties"
+
+      - name: Repository, index signed
+        env:
+          FDROID_REPO_KEYSTORE: ${{ runner.temp }}/fdroid-repo.jks
+          FDROID_REPO_PASSWORD: ${{ secrets.FDROID_REPO_PASSWORD }}
+        run: tool/fdroid-repo.sh "$RUNNER_TEMP/fdroid-site" build/fdroid/eu.nerdz.app_*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fdroid-${{ github.ref_name }}
+          path: ${{ runner.temp }}/fdroid-site/repo
+
+      # The key may only rsync into ~/nerdz/fdroid of the server (rrsync), which nginx serves.
+      # The repository holds the latest version only; the index files arrive last.
+      - name: Upload to fdroid.nerdz.eu
+        env:
+          TARGET: ${{ vars.FDROID_DEPLOY_TARGET }}
+        run: |
+          rsync -rt --delete-after --delay-updates \
+            -e "ssh -i $RUNNER_TEMP/fdroid-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/fdroid-known-hosts -o StrictHostKeyChecking=yes" \
+            "$RUNNER_TEMP/fdroid-site/repo/" "$TARGET:repo/"
 
   ios:
     name: iOS build (no signing)

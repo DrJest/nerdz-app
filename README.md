@@ -103,7 +103,7 @@ The scripts in `tool/` don't need Flutter on the PATH: they take the SDK from `F
    - every scope (`base:read` and `base:write`).
 
    Its Client ID is the `NERDZ_CLIENT_ID` of the build. Public clients need the API migration `db/migrations/002_public_oauth2_clients.sql` and the website change that adds the client type.
-3. Build with `--dart-define=NERDZ_CLIENT_ID=<its id>`. The API and website URLs default to `https://api.nerdz.eu` and `https://www.nerdz.eu`.
+3. Build with `--dart-define=NERDZ_CLIENT_ID=<its id>`. It defaults to `12`, the client of www.nerdz.eu; the API and website URLs default to `https://api.nerdz.eu` and `https://www.nerdz.eu`.
 4. Build the Android release with `tool/release.sh` (below).
 
 ### Releasing to Google Play
@@ -134,7 +134,7 @@ cp release.example.json release.json   # once: the production NERDZ_CLIENT_ID an
 tool/release.sh                        # checks, then build/app/outputs/bundle/release/app-release.aab
 ```
 
-The version comes from `pubspec.yaml` (or `--version X.Y.Z`); the version code is `MAJOR*1000000 + MINOR*1000 + PATCH`. Play refuses a version code it has already seen, so every upload needs a new version. The script refuses to build without the upload key and checks the signature of the bundle.
+The version comes from `pubspec.yaml` (or `--version X.Y.Z`); the version code is `MAJOR*1000000 + MINOR*1000 + PATCH`. Bump `version: X.Y.Z+CODE` in `pubspec.yaml` before tagging a release: the release workflow refuses a tag that differs from it (`tool/version.sh --check`), since F-Droid reads the version from there. Play refuses a version code it has already seen, so every upload needs a new version. The script refuses to build without the upload key and checks the signature of the bundle.
 
 Upload the bundle in the Play Console, together with `build/app/outputs/mapping/release/mapping.txt` to deobfuscate crash reports.
 
@@ -152,6 +152,33 @@ Upload the bundle in the Play Console, together with `build/app/outputs/mapping/
 
 The Play API cannot create an app's first release: upload the first bundle by hand. Until the app is published, uploads must stay drafts (the default); then set `PLAY_RELEASE_STATUS` to `completed` so they go out to the internal testers at once. Promote a release from internal testing to closed testing and production in the Play Console.
 
+### F-Droid
+
+F-Droid builds the app from source with the recipe `fdroid/metadata/eu.nerdz.app.yml` (the copy kept in [fdroiddata](https://gitlab.com/fdroid/fdroiddata) is the one that counts) and finds new versions by their `vX.Y.Z` tags and the version in `pubspec.yaml`.
+
+Its build has no Firebase: `tool/fdroid-prepare.sh` replaces `lib/state/push.dart` with `lib/state/push_none.dart`, removes the Firebase packages and settings, and leaves the APK unsigned for F-Droid to sign. Without push, the app checks for new notifications every 15 minutes in background. The store listing is in `fastlane/metadata/android/`, with a changelog per version code in `changelogs/<code>.txt`.
+
+```sh
+tool/fdroid-build.sh              # build/fdroid/eu.nerdz.app_<code>.apk, signed with android/key.properties
+tool/fdroid-build.sh --unsigned   # as the F-Droid build server makes it
+```
+
+The build runs on a copy, so the checkout is not changed.
+
+**fdroid.nerdz.eu**: our own F-Droid repository, which users add with `https://fdroid.nerdz.eu/repo` (the page there has the link with the key fingerprint and a QR code). On every `vX.Y.Z` tag the `fdroid` job of the release workflow builds the APK signed with the APK key, makes the repository with `tool/fdroid-repo.sh` (index signed with the repository key) and uploads it with rsync to `~/nerdz/fdroid` on the server, which nginx serves. The repository holds the latest version.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `FDROID_APK_KEYSTORE_BASE64` | secret | the keystore of the APK key (alias `nerdz-fdroid`), base64 |
+| `FDROID_APK_PASSWORD` | secret | its password (store and key) |
+| `FDROID_REPO_KEYSTORE_BASE64` | secret | the keystore of the repository key (alias `nerdz-fdroid-repo`), base64 |
+| `FDROID_REPO_PASSWORD` | secret | its password (store and key) |
+| `FDROID_DEPLOY_SSH_KEY` | secret | the SSH key that may only rsync into `~/nerdz/fdroid` (`rrsync` in `authorized_keys`) |
+| `FDROID_DEPLOY_TARGET` | variable | the account on the server, `user@host` |
+| `FDROID_DEPLOY_KNOWN_HOSTS` | variable | the server's host key, a `known_hosts` line |
+
+Losing the APK key means users must uninstall the app to update it; losing the repository key means they must add the repository again. Keep both backed up.
+
 ## Code
 
 | Path | Contents |
@@ -159,7 +186,11 @@ The Play API cannot create an app's first release: upload the first bundle by ha
 | `lib/config.dart` | build-time configuration (`--dart-define`) |
 | `lib/api/` | OAuth2 + PKCE (`auth.dart`), the REST client with token refresh (`client.dart`), models |
 | `lib/bbcode/` | BBCode parser |
-| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`) |
+| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), push (`push.dart`, `push_none.dart` without Firebase) |
 | `lib/widgets/` | message renderer, post card, post list, BBCode editor, avatar |
 | `lib/ui/` | the pages |
 | `dev/` | the local NERDZ stack |
+
+## License
+
+The NERDZ app is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
