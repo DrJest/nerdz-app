@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:http/http.dart' as http;
+import 'package:nerdz/api/keyring.dart';
 import 'package:nerdz/config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,20 +47,28 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
-/// Keeps the tokens: in the keychain/keystore on phones, in the preferences on desktop
-/// (used only for development).
+/// Keeps the tokens in the secure storage of the system: the keystore on Android, the
+/// keychain on iOS, the keyring (Secret Service) on Linux. On the web, which has none, in the
+/// preferences (used only for development).
 class TokenStore {
   static const _key = 'nerdz_tokens';
   final _secure = const FlutterSecureStorage();
+  final _keyring = SecretServiceKeyring(application: 'eu.nerdz.app', label: 'NERDZ login');
 
-  bool get _useSecure => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  bool get _linux => !kIsWeb && Platform.isLinux;
 
   Future<Tokens?> read() async {
     String? raw;
-    if (_useSecure) {
-      raw = await _secure.read(key: _key);
-    } else {
+    if (kIsWeb) {
       raw = (await SharedPreferences.getInstance()).getString(_key);
+    } else {
+      await _forgetPlainCopy();
+      try {
+        raw = _linux ? await _keyring.read(_key) : await _secure.read(key: _key);
+      } on Exception catch (_) {
+        // no keyring, or a locked one the user did not open: as if logged out
+        return null;
+      }
     }
     if (raw == null) return null;
     try {
@@ -71,20 +80,26 @@ class TokenStore {
 
   Future<void> write(Tokens? tokens) async {
     final raw = tokens == null ? null : jsonEncode(tokens.toJson());
-    if (_useSecure) {
-      if (raw == null) {
-        await _secure.delete(key: _key);
-      } else {
-        await _secure.write(key: _key, value: raw);
-      }
-    } else {
+    if (kIsWeb) {
       final prefs = await SharedPreferences.getInstance();
       if (raw == null) {
         await prefs.remove(_key);
       } else {
         await prefs.setString(_key, raw);
       }
+    } else if (_linux) {
+      await _keyring.write(_key, raw);
+    } else if (raw == null) {
+      await _secure.delete(key: _key);
+    } else {
+      await _secure.write(key: _key, value: raw);
     }
+  }
+
+  /// Earlier desktop builds kept the tokens in the preferences, in plain text: removed.
+  Future<void> _forgetPlainCopy() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.containsKey(_key)) await prefs.remove(_key);
   }
 }
 

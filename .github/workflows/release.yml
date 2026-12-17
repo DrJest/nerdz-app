@@ -3,8 +3,9 @@ name: Release
 # Push a tag vX.Y.Z to build the signed App Bundle of version X.Y.Z and, when a Play service
 # account is configured, upload it to the internal testing track. See "Releasing to Google Play"
 # in the README for the secrets and variables. The F-Droid flavour goes to the repository of
-# fdroid.nerdz.eu ("F-Droid" in the README). The iOS app is built too, unsigned, to check that
-# it still builds.
+# fdroid.nerdz.eu ("F-Droid" in the README). The Linux app is attached to the GitHub release of
+# the tag ("Linux" in the README). The iOS app is built too, unsigned, to check that it still
+# builds.
 on:
   push:
     tags: ['v*.*.*']
@@ -160,6 +161,42 @@ jobs:
           rsync -rt --perms --chmod=D755,F644 --delete-after --delay-updates \
             -e "ssh -i $RUNNER_TEMP/fdroid-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/fdroid-known-hosts -o StrictHostKeyChecking=yes" \
             "$RUNNER_TEMP/fdroid-site/repo/" "$TARGET:repo/"
+
+  linux:
+    name: Linux (GitHub release)
+    # the oldest supported runner: the app then runs on the distributions with its glibc or newer
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version of pubspec.yaml
+        run: tool/version.sh --check "${GITHUB_REF_NAME#v}"
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config \
+            libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Package
+        run: tool/linux-package.sh
+
+      # the release may be created at the same time by another job of this workflow
+      - name: GitHub release with the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes ||
+            gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" build/linux/nerdz-*-linux-x64.tar.gz --clobber
 
   ios:
     name: iOS build (no signing)
