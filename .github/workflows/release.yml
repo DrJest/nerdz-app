@@ -149,12 +149,13 @@ jobs:
           path: ${{ runner.temp }}/fdroid-site/repo
 
       # The key may only rsync into ~/nerdz/fdroid of the server (rrsync), which nginx serves.
-      # The repository holds the latest version only; the index files arrive last.
+      # The repository holds the latest version only; the index files arrive last. The files are
+      # made readable by all, whatever the umask: nginx runs as another user.
       - name: Upload to fdroid.nerdz.eu
         env:
           TARGET: ${{ vars.FDROID_DEPLOY_TARGET }}
         run: |
-          rsync -rt --delete-after --delay-updates \
+          rsync -rt --perms --chmod=D755,F644 --delete-after --delay-updates \
             -e "ssh -i $RUNNER_TEMP/fdroid-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/fdroid-known-hosts -o StrictHostKeyChecking=yes" \
             "$RUNNER_TEMP/fdroid-site/repo/" "$TARGET:repo/"
 
