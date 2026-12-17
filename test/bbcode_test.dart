@@ -89,4 +89,24 @@ void main() {
     expect(long.runes.length, previewLength);
     expect(long.endsWith('…'), isTrue);
   });
+
+  test('notification previews of cut messages hide what is left open', () {
+    // the live notification of a comment that starts with a quote, cut inside it
+    expect(
+      notificationPreview(
+        '[commentquote=[user]strcmp[/user] [small][url=&quot;https://www.nerdz.eu/a.1#c1&quot;]→ c1[/url][/small]]se serve lunedi',
+      ),
+      '',
+    );
+    expect(
+      notificationPreview('reply [commentquote=[user]a[/user]]x[/commentquote] mine [commentquote=[user]b[/user] [sma'),
+      'reply mine',
+    );
+    expect(notificationPreview('look [spoiler]the [b]killer[/b] is'), 'look');
+    expect(notificationPreview('pic [img]http://x/y'), 'pic');
+    expect(notificationPreview('mine [commentquote=[us'), 'mine');
+    expect(notificationPreview('[b]bold [i]and italic'), 'bold and italic');
+    // messages shown whole keep what is not closed as text
+    expect(plainText('look [spoiler]the killer is'), 'look [spoiler]the killer is');
+  });
 }

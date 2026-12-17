@@ -152,9 +152,13 @@ int _argEnd(String input, int start) {
   return -1;
 }
 
-/// Parses an (HTML-escaped) message.
-List<BBNode> parseBBCode(String escaped) {
-  final input = unescapeHtml(escaped).replaceAll('\r\n', '\n');
+/// Parses an (HTML-escaped) message. With [cut] the message may end anywhere, as the text of the
+/// live notifications does: the tags still open at the end close there, instead of turning back
+/// into text, so that a quote or a spoiler cut in half stays one.
+List<BBNode> parseBBCode(String escaped, {bool cut = false}) {
+  var input = unescapeHtml(escaped).replaceAll('\r\n', '\n');
+  // a tag cut in half is not text either
+  if (cut) input = input.replaceFirst(RegExp(r'\[[^\]\n]*$'), '');
   final root = BBTag('', null);
   final stack = <BBTag>[root];
   var pos = 0;
@@ -233,13 +237,14 @@ List<BBNode> parseBBCode(String escaped) {
     if (rawTags.contains(name)) {
       // everything up to the matching closing tag is content
       final close = input.toLowerCase().indexOf('[/$name]', pos);
-      if (close < 0) {
+      if (close < 0 && !cut) {
         addText(m[0]!);
         continue;
       }
-      final tag = BBTag(name, arg, [BBText(input.substring(pos, close))]);
+      final end = close < 0 ? input.length : close;
+      final tag = BBTag(name, arg, [BBText(input.substring(pos, end))]);
       stack.last.children.add(tag);
-      pos = close + name.length + 3;
+      pos = close < 0 ? end : close + name.length + 3;
       continue;
     }
 
@@ -249,7 +254,7 @@ List<BBNode> parseBBCode(String escaped) {
   }
 
   while (stack.length > 1) {
-    if (stack.last.name == '*') {
+    if (stack.last.name == '*' || cut) {
       stack.removeLast();
       continue;
     }
@@ -321,7 +326,8 @@ const previewLength = 140;
 
 /// The preview of a message in a notification, with the rules of the website and of the API:
 /// plain text without markup, quoted comments, quotes, spoilers or embeds, of at most
-/// [previewLength] characters.
+/// [previewLength] characters. The message may be cut (the payload of live notifications holds
+/// its first 300 characters): a quote, spoiler or embed left open hides the rest.
 String notificationPreview(String escaped) {
   const hidden = {'quote', 'commentquote', 'spoiler', 'img', 'video', 'youtube', 'yt', 'music', 'twitter', 'gist'};
   final buffer = StringBuffer();
@@ -341,7 +347,7 @@ String notificationPreview(String escaped) {
     }
   }
 
-  walk(parseBBCode(escaped));
+  walk(parseBBCode(escaped, cut: true));
   var s = buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
   if (s.runes.length > previewLength) {
     s = '${String.fromCharCodes(s.runes.take(previewLength - 1)).trimRight()}…';
