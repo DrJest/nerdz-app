@@ -165,7 +165,7 @@ tool/fdroid-build.sh --unsigned   # as the F-Droid build server makes it
 
 The build runs on a copy, so the checkout is not changed.
 
-**fdroid.nerdz.eu**: our own F-Droid repository, which users add with `https://fdroid.nerdz.eu/repo` (the page there has the link with the key fingerprint and a QR code). On every `vX.Y.Z` tag the `fdroid` job of the release workflow builds the APK signed with the APK key, makes the repository with `tool/fdroid-repo.sh` (index signed with the repository key) and uploads it with rsync to `~/nerdz/fdroid` on the server, which nginx serves. The repository holds the latest version.
+**fdroid.nerdz.eu**: our own F-Droid repository, which users add with `https://fdroid.nerdz.eu/fdroid/repo` (the page there has the link with the key fingerprint and a QR code). On every `vX.Y.Z` tag the `fdroid` job of the release workflow builds the APK signed with the APK key, makes the repository with `tool/fdroid-repo.sh` (index signed with the repository key) and uploads it with rsync to `~/nerdz/fdroid` on the server, which nginx serves. The repository holds the latest version.
 
 | Name | Kind | Value |
 | --- | --- | --- |
