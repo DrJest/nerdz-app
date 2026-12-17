@@ -1,0 +1,1 @@
+First release on F-Droid. Notifications about a comment that quotes another one show the reply, not the quoted text.

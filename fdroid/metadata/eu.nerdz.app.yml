@@ -1,0 +1,39 @@
+Categories:
+  - Internet
+License: AGPL-3.0-or-later
+AuthorName: NERDZ
+WebSite: https://www.nerdz.eu
+SourceCode: https://github.com/nerdzeu/nerdz-app
+IssueTracker: https://github.com/nerdzeu/nerdz-app/issues
+
+AutoName: NERDZ
+
+RepoType: git
+Repo: https://github.com/nerdzeu/nerdz-app.git
+
+Builds:
+  - versionName: 1.0.5
+    versionCode: 1000005
+    commit: v1.0.5
+    output: build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.50.3
+    rm:
+      - ios
+      - linux
+    prebuild:
+      - tool/fdroid-prepare.sh
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get
+    scandelete:
+      - .pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter build apk --release --build-name=$$VERSION$$ --build-number=$$VERCODE$$
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
+CurrentVersion: 1.0.5
+CurrentVersionCode: 1000005
