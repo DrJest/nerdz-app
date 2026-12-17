@@ -1,48 +1,92 @@
 #!/usr/bin/env bash
-# Builds the F-Droid flavour of the app (no Firebase, see tool/fdroid-prepare.sh) from the
-# files of the checkout that git does not ignore, in a temporary copy: the checkout is not changed.
+# Builds the F-Droid APKs, one per ABI, as F-Droid's build server does: `fdroid build` of the
+# recipe (tool/fdroid-recipe.sh), in F-Droid's build server image, from /home/vagrant, so the
+# source is in /home/vagrant/build/eu.nerdz.app and Flutter in /home/vagrant/build/srclib/flutter.
+# The paths end up in the compiled code: in any other folder the APKs would differ from
+# F-Droid's, and F-Droid could not publish our signed ones (reproducible builds).
 #
-#   tool/fdroid-build.sh                          signed with android/key.properties
-#   tool/fdroid-build.sh --key-properties FILE    signed with another key
-#   tool/fdroid-build.sh --unsigned               unsigned, as the F-Droid build server makes it
+#   tool/fdroid-build.sh           unsigned APKs in build/fdroid/unsigned/
+#   tool/fdroid-build.sh --sign    also signed with the APK key, in build/fdroid/:
+#                                  FDROID_APK_KEYSTORE (path) and FDROID_APK_PASSWORD
 #
-# The version comes from pubspec.yaml (tool/version.sh). The APK is written to
-# build/fdroid/eu.nerdz.app_<code>.apk, the name the F-Droid repository uses.
+# It builds the commit of HEAD, as F-Droid builds the commit of a tag: uncommitted changes are
+# not built. The APKs are named eu.nerdz.app_<version code>.apk.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source tool/flutter_env.sh
 
-keyprops="android/key.properties"
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --key-properties) keyprops="${2:?--key-properties needs a file}"; shift 2 ;;
-    --unsigned) keyprops=""; shift ;;
-    *) echo "usage: $0 [--key-properties FILE | --unsigned]" >&2; exit 2 ;;
+image=registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie
+sign=0
+for arg in "$@"; do
+  case "$arg" in
+    --sign) sign=1 ;;
+    *) echo "usage: $0 [--sign]" >&2; exit 2 ;;
   esac
 done
 
 fail() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
-read -r name code < <(tool/version.sh)
-if [[ -n $keyprops ]]; then
-  [[ -f $keyprops ]] || fail "$keyprops is missing (or pass --unsigned)"
-  keyprops=$(realpath "$keyprops")
-  grep -q '^storeFile=/' "$keyprops" || fail "$keyprops: storeFile must be an absolute path (the build runs in a copy)"
+if ((sign)); then
+  keystore="${FDROID_APK_KEYSTORE:?the path of the APK keystore}"
+  : "${FDROID_APK_PASSWORD:?the password of the APK keystore}"
+  [[ -f $keystore ]] || fail "$keystore is missing"
 fi
+[[ -z $(git status --porcelain --untracked-files=no) ]] ||
+  echo "warning: uncommitted changes are not built, only the commit of HEAD" >&2
+
+read -r name code < <(tool/version.sh)
+codes=("$((code * 10 + 1))" "$((code * 10 + 2))" "$((code * 10 + 3))")
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-git ls-files -z --cached --others --exclude-standard | xargs -0 cp --parents -t "$work"
-[[ -n $keyprops ]] && cp "$keyprops" "$work/android/key.properties"
+# the image writes as root: remove its files from inside it
+trap 'docker run --rm --entrypoint rm -v "$work:/work" "$image" -rf /work/out 2>/dev/null; rm -rf "$work"' EXIT
+mkdir -p "$work/home/metadata" "$work/home/srclibs" "$work/out" "$work/keys"
+tool/fdroid-recipe.sh --repo /src > "$work/home/metadata/eu.nerdz.app.yml"
+printf 'RepoType: git\nRepo: https://github.com/flutter/flutter.git\n' > "$work/home/srclibs/flutter.yml"
+printf 'sdk_path: /opt/android-sdk\n' > "$work/home/config.yml"
+chmod 600 "$work/home/config.yml"
+if ((sign)); then cp "$keystore" "$work/keys/apk.jks"; fi
 
-(
-  cd "$work"
-  tool/fdroid-prepare.sh
-  flutter pub get
-  flutter build apk --release --build-name="$name" --build-number="$code"
-)
+cat > "$work/build.sh" <<'EOF'
+#!/usr/bin/env bash
+# runs in the image, as root
+set -euo pipefail
+source /etc/profile.d/bsenv.sh
+git clone -q --depth 1 https://gitlab.com/fdroid/fdroidserver.git "$fdroidserver"
+cp -a /work/home/. /home/vagrant/
+chown -R vagrant:vagrant /home/vagrant
+cd /home/vagrant
+apps=()
+for c in $CODES; do apps+=("eu.nerdz.app:$c"); done
+runuser -u vagrant -- env HOME=/home/vagrant PATH="$fdroidserver:$PATH" PYTHONPATH="$fdroidserver:$fdroidserver/examples" \
+  PYTHONUNBUFFERED=true ANDROID_HOME=/opt/android-sdk \
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' \
+  fdroid build --verbose --no-tarball "${apps[@]}"
+mkdir -p /work/out/unsigned
+cp unsigned/eu.nerdz.app_*.apk /work/out/unsigned/
+if [[ -f /work/keys/apk.jks ]]; then
+  apksigner=$(ls -d /opt/android-sdk/build-tools/*/apksigner | sort -V | tail -1)
+  # As F-Droid checks it: apksigcopier copies our signature onto its own unsigned build, which
+  # must then be our APK byte for byte. So the layout of the APK stays as Gradle made it
+  # (--alignment-preserved: it is already aligned, 16 KB pages included), and no v1 signature
+  # (minSdk 24 does not need it, and apksigcopier rewrites its files with other ZIP flags).
+  for apk in /work/out/unsigned/*.apk; do
+    "$apksigner" sign --v1-signing-enabled false --alignment-preserved \
+      --ks /work/keys/apk.jks --ks-key-alias nerdz-fdroid \
+      --ks-pass env:FDROID_APK_PASSWORD --key-pass env:FDROID_APK_PASSWORD \
+      --out "/work/out/$(basename "$apk")" "$apk"
+  done
+  rm -f /work/out/*.idsig
+fi
+chown -R "$OWNER" /work/out
+EOF
 
-mkdir -p build/fdroid
-out="build/fdroid/eu.nerdz.app_$code.apk"
-cp "$work/build/app/outputs/flutter-apk/app-release.apk" "$out"
-echo "F-Droid APK $name ($code)${keyprops:+, signed}: $out"
+echo "== F-Droid build of $name: ${codes[*]}"
+docker run --rm -e CODES="${codes[*]}" -e OWNER="$(id -u):$(id -g)" -e FDROID_APK_PASSWORD \
+  -v "$PWD:/src:ro" -v "$work:/work" "$image" bash /work/build.sh
+
+mkdir -p build/fdroid/unsigned
+rm -f build/fdroid/*.apk build/fdroid/unsigned/*.apk
+cp "$work"/out/unsigned/*.apk build/fdroid/unsigned/
+if ((sign)); then cp "$work"/out/*.apk build/fdroid/; fi
+ls -l build/fdroid/unsigned/*.apk
+if ((sign)); then ls -l build/fdroid/*.apk; fi

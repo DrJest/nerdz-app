@@ -26,6 +26,26 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // `flutter build apk --target-platform=X` with a single platform (the F-Droid builds, one
+    // APK per ABI) puts the engine and the app of that ABI only in the APK, but the native
+    // libraries of the plugins of every ABI: the APK would claim ABIs it cannot run on, and
+    // F-Droid could give it to the wrong devices. The libraries of the other ABIs are left out.
+    // (Not with ndk.abiFilters: Flutter's Gradle plugin resets them to all its ABIs.)
+    val abiOfPlatform = mapOf(
+        "android-arm" to "armeabi-v7a",
+        "android-arm64" to "arm64-v8a",
+        "android-x64" to "x86_64",
+    )
+    val targetPlatforms = (project.findProperty("target-platform") as String?)?.split(",")
+    if (targetPlatforms?.size == 1) {
+        val abi = abiOfPlatform[targetPlatforms[0]] ?: error("unknown target platform ${targetPlatforms[0]}")
+        packaging {
+            jniLibs {
+                excludes += (abiOfPlatform.values - abi).map { "lib/$it/**" }
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "eu.nerdz.app"
         // You can update the following values to match your application needs.

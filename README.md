@@ -154,18 +154,22 @@ The Play API cannot create an app's first release: upload the first bundle by ha
 
 ### F-Droid
 
-F-Droid builds the app from source with the recipe `fdroid/metadata/eu.nerdz.app.yml` (the copy kept in [fdroiddata](https://gitlab.com/fdroid/fdroiddata) is the one that counts) and finds new versions by their `vX.Y.Z` tags and the version in `pubspec.yaml`.
+F-Droid builds the app from source with a recipe that `tool/fdroid-recipe.sh` prints (`metadata/eu.nerdz.app.yml` of [fdroiddata](https://gitlab.com/fdroid/fdroiddata), where the copy that counts lives) and finds new versions by their `vX.Y.Z` tags and the version in `pubspec.yaml`.
 
-Its build has no Firebase: `tool/fdroid-prepare.sh` replaces `lib/state/push.dart` with `lib/state/push_none.dart`, removes the Firebase packages and settings, and leaves the APK unsigned for F-Droid to sign. Without push, the app checks for new notifications every 15 minutes in background. The store listing is in `fastlane/metadata/android/`, with a changelog per version code in `changelogs/<code>.txt`.
+Its build has no Firebase: `tool/fdroid-prepare.sh` replaces `lib/state/push.dart` with `lib/state/push_none.dart`, removes the Firebase packages and settings, and leaves the APK unsigned. Without push, the app checks for new notifications every 15 minutes in background. The store listing is in `fastlane/metadata/android/`.
+
+There is one APK per ABI, each with its own version code: `10*CODE + 1` (armeabi-v7a), `+ 2` (arm64-v8a), `+ 3` (x86_64), where `CODE` is the one of `pubspec.yaml`. F-Droid shows a changelog per version code: write the one of a version in `fastlane/metadata/android/en-US/changelogs/<10*CODE + 3>.txt` and link the other two codes to it (`ln -s 10000063.txt 10000061.txt`, the same for `…62`). The release workflow uses it as the notes of the GitHub release.
+
+**Reproducible builds**: `tool/fdroid-build.sh` runs `fdroid build` of that recipe in F-Droid's build server image, in the same folders (`/home/vagrant/build/eu.nerdz.app`), because the paths end up in the compiled code. Our APKs are then F-Droid's byte for byte, plus our signature: F-Droid checks it and publishes the APKs signed by us (the recipe's `Binaries` and `AllowedAPKSigningKeys`), so users can move between F-Droid and fdroid.nerdz.eu.
 
 ```sh
-tool/fdroid-build.sh              # build/fdroid/eu.nerdz.app_<code>.apk, signed with android/key.properties
-tool/fdroid-build.sh --unsigned   # as the F-Droid build server makes it
+tool/fdroid-build.sh          # build/fdroid/unsigned/eu.nerdz.app_<code>.apk, as F-Droid makes them
+FDROID_APK_KEYSTORE=… FDROID_APK_PASSWORD=… tool/fdroid-build.sh --sign   # also build/fdroid/, signed
 ```
 
-The build runs on a copy, so the checkout is not changed.
+It builds the commit of `HEAD` (uncommitted changes are not built) and needs Docker.
 
-**fdroid.nerdz.eu**: our own F-Droid repository, which users add with `https://fdroid.nerdz.eu/fdroid/repo` (the page there has the link with the key fingerprint and a QR code). On every `vX.Y.Z` tag the `fdroid` job of the release workflow builds the APK signed with the APK key, makes the repository with `tool/fdroid-repo.sh` (index signed with the repository key) and uploads it with rsync to `~/nerdz/fdroid` on the server, which nginx serves. The repository holds the latest version.
+**fdroid.nerdz.eu**: our own F-Droid repository, which users add with `https://fdroid.nerdz.eu/fdroid/repo` (the page there has the link with the key fingerprint and a QR code). On every `vX.Y.Z` tag the `fdroid` job of the release workflow builds the APKs signed with the APK key, attaches them to the GitHub release of the tag (where F-Droid downloads them), makes the repository with `tool/fdroid-repo.sh` (index signed with the repository key) and uploads it with rsync to `~/nerdz/fdroid` on the server, which nginx serves. The repository holds the latest version.
 
 | Name | Kind | Value |
 | --- | --- | --- |
