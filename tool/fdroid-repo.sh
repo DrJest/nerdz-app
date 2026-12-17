@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds the F-Droid repository of https://fdroid.nerdz.eu/repo: the signed APKs, with the
+# Builds the F-Droid repository of https://fdroid.nerdz.eu/fdroid/repo: the signed APKs, with the
 # index signed by the repository key. fdroidserver runs in Docker.
 #
 #   FDROID_REPO_KEYSTORE=~/nerdz-fdroid-repo.jks FDROID_REPO_PASSWORD=… \
 #     tool/fdroid-repo.sh OUT_DIR APK...
 #
 # The APKs come from tool/fdroid-build.sh, signed with the APK key. OUT_DIR receives the repo/
-# folder to serve as https://fdroid.nerdz.eu/repo; its previous APKs, if any, stay in the repo
+# folder to serve as https://fdroid.nerdz.eu/fdroid/repo; its previous APKs, if any, stay in the repo
 # (pass them again with the new one). The store listing comes from fastlane/metadata/android/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,7 +33,7 @@ cp -r fastlane/metadata/android/. "$work/metadata/eu.nerdz.app/"
 sed '/^RepoType:/,$d' fdroid/metadata/eu.nerdz.app.yml > "$work/metadata/eu.nerdz.app.yml"
 
 cat > "$work/config.yml" <<'EOF'
-repo_url: https://fdroid.nerdz.eu/repo
+repo_url: https://fdroid.nerdz.eu/fdroid/repo
 repo_name: NERDZ
 repo_icon: icon.png
 repo_description: >-
