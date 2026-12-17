@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:nerdz/api/auth.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/config.dart';
+import 'package:nerdz/state/push_device.dart';
 
 class ApiException implements Exception {
   new(this.status, this.message);
@@ -320,8 +321,10 @@ class NerdzApi {
     ),
   );
 
-  Future<void> registerDevice(String token, String platform) =>
-      post('/me/devices', {'token': token, 'platform': platform});
+  Future<void> registerDevice(PushDevice device) => post('/me/devices', device.toJson());
+
+  /// The public key that signs the UnifiedPush messages of the API.
+  Future<String> vapidKey() async => '${await get('/me/devices/vapid')}';
 
   Future<void> unregisterDevice(String token) => delete('/me/devices/${Uri.encodeComponent(token)}');
 

@@ -39,8 +39,8 @@ step "code metrics and rules (dart_code_linter)"
 dart run dart_code_linter:metrics analyze lib test --fatal-style --fatal-warnings --fatal-performance
 
 step "unused code and files (dart_code_linter)"
-# lib/state/push_none.dart is used only by the F-Droid build, in place of push.dart
-unused_exclude='{/**.g.dart,/**.freezed.dart,**/push_none.dart}'
+# lib/state/push_unifiedpush.dart is used only by the F-Droid build, in place of push.dart
+unused_exclude='{/**.g.dart,/**.freezed.dart,**/push_unifiedpush.dart}'
 dart run dart_code_linter:metrics check-unused-code lib --fatal-unused --exclude="$unused_exclude"
 dart run dart_code_linter:metrics check-unused-files lib --fatal-unused --exclude="$unused_exclude"
 

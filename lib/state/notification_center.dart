@@ -9,8 +9,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
-import 'package:nerdz/config.dart';
 import 'package:nerdz/state/push.dart';
+import 'package:nerdz/state/push_device.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:workmanager/workmanager.dart';
@@ -165,6 +165,31 @@ Future<void> _show(int id, String title, String body, Map<String, dynamic> paylo
   }
 }
 
+/// The id of a pushed notification: the notifications of the same kind on the same post (or
+/// the messages of the same user) replace each other, as FCM does with its tag.
+@visibleForTesting
+int pushNotificationId(Map<String, dynamic> data) {
+  final e = LiveEvent(data);
+  final tag = switch (e.pid) {
+    0 when e.type == 'pm' => 'pm:${e.username}',
+    0 => e.type,
+    _ => '${e.type}:${e.profile}${e.project}:${e.pid}',
+  };
+  // FNV-1a: the same id in every isolate and every run (String.hashCode is not)
+  var hash = 0x811c9dc5;
+  for (final unit in utf8.encode(tag)) {
+    hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+  }
+  // above the ids of the other notifications
+  return 0x10000000 | (hash & 0x0fffffff);
+}
+
+/// Shows a pushed notification: its title and body come with it.
+Future<void> _showPush(Map<String, dynamic> data) async {
+  final (title, body) = LiveEvent(data).describe();
+  await _show(pushNotificationId(data), '${data['title'] ?? title}', '${data['body'] ?? body}', data);
+}
+
 /// Runs in a background isolate (Android WorkManager, iOS background fetch): checks the
 /// unread notifications and shows the new ones. Used when push notifications are not configured.
 @pragma('vm:entry-point')
@@ -205,12 +230,15 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   String? _pushToken;
   int _nextId = 1;
 
-  /// The push listeners are added once: _startPush runs again when notifications are turned
-  /// back on or after a new login, and each listener would open the tapped page once more.
-  bool _pushListening = false;
+  /// Push notifications are configured and this build can receive them.
+  bool get usesPush => pushAvailable && pushConfigured;
 
-  /// Push notifications are configured and this build can receive them (not the F-Droid one).
-  bool get usesPush => pushAvailable && Config.pushEnabled;
+  /// The device is registered for push notifications.
+  bool get pushActive => _pushToken != null;
+
+  /// Why push notifications do not work, when the user can fix it (UnifiedPush: no
+  /// distributor installed, for instance).
+  String? pushProblem;
 
   /// The last page opened from a notification, and when: one tap opens one page.
   String? _lastTap;
@@ -266,13 +294,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     await _ws?.sink.close();
     _ws = null;
     if (_mobile) await Workmanager().cancelAll();
-    final token = _pushToken;
-    if (token != null) {
-      try {
-        await api.unregisterDevice(token);
-      } on Object catch (_) {}
-      _pushToken = null;
-    }
+    await _stopPush();
     counts = const Counts(0, 0);
     notifyListeners();
   }
@@ -283,12 +305,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       await _enableSystemNotifications();
     } else {
       if (_mobile) await Workmanager().cancelAll();
-      if (_pushToken != null) {
-        try {
-          await api.unregisterDevice(_pushToken!);
-        } on Object catch (_) {}
-        _pushToken = null;
-      }
+      await _stopPush();
     }
     notifyListeners();
   }
@@ -309,41 +326,107 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     if (prefs.getDouble(_lastSeenKey) == null) {
       await prefs.setDouble(_lastSeenKey, DateTime.now().millisecondsSinceEpoch / 1000);
     }
-    if (usesPush && _mobile) {
-      await _startPush();
-    } else if (_mobile) {
-      await Workmanager().registerPeriodicTask(
-        _backgroundTask,
-        _backgroundTask,
-        frequency: const Duration(minutes: 15),
-        constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
-      );
-    }
+    if (!_mobile) return;
+    // the periodic checks until the device is registered for push notifications
+    if (!pushActive) await _startChecks();
+    if (usesPush) await _startPush();
   }
+
+  Future<void> _startChecks() => Workmanager().registerPeriodicTask(
+    _backgroundTask,
+    _backgroundTask,
+    frequency: const Duration(minutes: 15),
+    constraints: Constraints(networkType: NetworkType.connected),
+    existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+  );
 
   Future<void> _startPush() async {
     try {
       await startPush(
-        onToken: (token) async {
-          _pushToken = token;
-          await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
-        },
-        onTokenRefresh: (token) async {
-          if (!enabled) return;
-          _pushToken = token;
-          await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
-        },
-        onOpen: _openData,
-        listen: () {
-          if (_pushListening) return false;
-          _pushListening = true;
-          return true;
-        },
+        PushHandlers(
+          vapidKey: api.vapidKey,
+          onDevice: _onPushDevice,
+          onFailed: _onPushFailed,
+          onMessage: _onPush,
+          onOpen: _openData,
+        ),
       );
+    } on PushUnavailable catch (e) {
+      _onPushFailed(e);
     } on Object catch (e) {
       debugPrint('push notifications unavailable: $e');
     }
+  }
+
+  Future<void> _onPushDevice(PushDevice device) async {
+    if (!enabled || !_running) return;
+    try {
+      await api.registerDevice(device);
+    } on Object catch (e) {
+      // the periodic checks go on: the next start registers again
+      debugPrint('push device not registered: $e');
+      return;
+    }
+    _pushToken = device.token;
+    pushProblem = null;
+    // pushed, the notifications would be shown twice
+    await Workmanager().cancelByUniqueName(_backgroundTask);
+    notifyListeners();
+  }
+
+  void _onPushFailed(PushUnavailable reason) {
+    pushProblem = reason.message;
+    _pushToken = null;
+    if (enabled && _running) unawaited(_startChecks());
+    notifyListeners();
+  }
+
+  Future<void> _stopPush() async {
+    final token = _pushToken;
+    _pushToken = null;
+    if (token != null) {
+      try {
+        await api.unregisterDevice(token);
+      } on Object catch (_) {}
+    }
+    if (usesPush && _mobile) await stopPush();
+  }
+
+  /// A pushed notification (UnifiedPush), while the app runs: in foreground the websocket
+  /// already shows it.
+  void _onPush(Map<String, dynamic> data) {
+    if (!enabled || (_foreground && connected)) return;
+    _showPush(data);
+    _remember(LiveEvent(data));
+  }
+
+  /// Handles the push notifications in the engine that the push service starts when the app
+  /// is not running (UnifiedPush): returns false, doing nothing, when main runs for the app.
+  static Future<bool> runInBackground(List<String> args) {
+    final api = NerdzApi();
+    return backgroundPush(
+      args,
+      PushHandlers(
+        vapidKey: api.vapidKey,
+        onDevice: (device) async {
+          // the distributor changed the endpoint
+          final prefs = await SharedPreferences.getInstance();
+          if (!(prefs.getBool('notifications') ?? true) || !await api.restore()) return;
+          await api.registerDevice(device);
+        },
+        // the app registers again at the next start
+        onFailed: (_) {},
+        onMessage: (data) async {
+          final prefs = await SharedPreferences.getInstance();
+          if (!(prefs.getBool('notifications') ?? true)) return;
+          await _initLocal(null);
+          await _showPush(data);
+          final ts = double.tryParse('${data['timestamp'] ?? ''}');
+          if (ts != null && ts > (prefs.getDouble(_lastSeenKey) ?? 0)) await prefs.setDouble(_lastSeenKey, ts);
+        },
+        onOpen: (_) {},
+      ),
+    );
   }
 
   void _onTap(String? payload) {
@@ -451,6 +534,9 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
         _attempt = 0;
         _connect();
       }
+      // not registered yet: the user may have installed or set up the distributor meanwhile, or
+      // it lost the request (an app never opened gets no broadcasts: ntfy just installed)
+      if (enabled && _running && usesPush && !pushActive && _mobile) _startPush();
     }
   }
 
