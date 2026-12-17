@@ -97,3 +97,14 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+// Tink comes twice: tink-android from flutter_secure_storage (the Android keystore) and tink
+// from the UnifiedPush connector (the decryption of the messages). Same classes, so the build
+// fails on the duplicates: tink-android has everything both use.
+configurations.all {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("com.google.crypto.tink:tink"))
+            .using(module("com.google.crypto.tink:tink-android:1.24.0"))
+            .because("tink-android is tink with the Android keystore integration")
+    }
+}
