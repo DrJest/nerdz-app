@@ -79,7 +79,7 @@ From the Android emulator the host is `10.0.2.2`. Debug builds allow plain HTTP 
 
 ### Code quality
 
-`tool/check.sh` runs every check, and CI (`.github/workflows/ci.yml`) runs the same script before it builds for Android and iOS:
+`tool/check.sh` runs every check, and CI (`.github/workflows/ci.yml`) runs the same script before it builds for Android (the iOS build runs only for releases, in `release.yml`):
 
 - **Format**: `dart format`, 120 columns (`formatter` in `analysis_options.yaml`).
 - **Analyzer**: the [very_good_analysis](https://pub.dev/packages/very_good_analysis) rules plus strict casts, inference and raw types. Infos fail the check too, and a future that is neither awaited nor wrapped in `unawaited()` is an error.

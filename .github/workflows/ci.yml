@@ -50,16 +50,3 @@ jobs:
         with:
           name: nerdz-debug.apk
           path: build/app/outputs/flutter-apk/app-debug.apk
-
-  ios:
-    name: iOS build (no signing)
-    needs: check
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.50.3
-          cache: true
-      - run: flutter build ios --debug --no-codesign
