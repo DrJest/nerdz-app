@@ -28,9 +28,9 @@ cp "$@" "$work/repo/"
 cp "$keystore" "$work/keys/repo.jks"
 cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png "$work/repo/icons/icon.png"
 # the store listing, as fdroid update reads it for a binary repository
-cp -r fastlane/metadata/android/. "$work/metadata/eu.nerdz.app/"
-# the description of the app; the build recipe matters only to the F-Droid build server
-sed '/^RepoType:/,$d' fdroid/metadata/eu.nerdz.app.yml > "$work/metadata/eu.nerdz.app.yml"
+cp -R fastlane/metadata/android/. "$work/metadata/eu.nerdz.app/"
+# the recipe: its builds give each APK its changelog (changelogs/<version code>.txt)
+tool/fdroid-recipe.sh > "$work/metadata/eu.nerdz.app.yml"
 
 cat > "$work/config.yml" <<'EOF'
 repo_url: https://fdroid.nerdz.eu/fdroid/repo
@@ -56,5 +56,5 @@ docker run --rm --entrypoint chown -v "$work:/repo" "$image" -R "$(id -u):$(id -
 
 mkdir -p "$out"
 rm -rf "$out/repo"
-cp -r "$work/repo" "$out/repo"
+cp -R "$work/repo" "$out/repo"
 echo "F-Droid repository: $out/repo"
