@@ -1,0 +1,18 @@
+<p><a href="https://www.nerdz.eu">NERDZ</a> is a community for people who love technology: part forum, part social network.</p>
+
+<p>The official app: everything the website offers, on your phone.</p>
+
+<ul>
+<li><b>Home feed</b>: everything, the people and projects you follow, or the posts in your language.</li>
+<li><b>Posts and comments</b> with the BBCode of NERDZ: quotes, spoilers, code, images and videos; votes, bookmarks and lurks.</li>
+<li><b>Profiles and projects</b>: follow them, write on their boards.</li>
+<li><b>Private messages</b>: conversations with live chat.</li>
+<li><b>Notifications</b>, live while the app is open.</li>
+<li><b>Search</b> for posts, people and projects.</li>
+</ul>
+
+<p>You log in with your NERDZ account on the NERDZ website: the app never sees your password.</p>
+
+<p>This build has no Google services: while the app is closed it checks for new notifications every 15 minutes, instead of receiving push notifications.</p>
+
+<p>The app is free software, released under the GNU Affero General Public License, version 3 or later.</p>

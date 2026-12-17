@@ -9,7 +9,7 @@ class Config {
   static const siteUrl = String.fromEnvironment('NERDZ_SITE_URL', defaultValue: 'https://www.nerdz.eu');
 
   /// OAuth2 client registered on NERDZ (Settings → Applications) with every scope.
-  static const clientId = String.fromEnvironment('NERDZ_CLIENT_ID', defaultValue: '1');
+  static const clientId = String.fromEnvironment('NERDZ_CLIENT_ID', defaultValue: '12');
 
   /// The app is a public client: the secret is not a secret, PKCE protects the code exchange.
   static const clientSecret = String.fromEnvironment('NERDZ_CLIENT_SECRET');

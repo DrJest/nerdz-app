@@ -51,6 +51,12 @@ android {
         }
     }
 
+    // No encrypted list of the dependencies in the signature of the APK: only Google can read
+    // it, and F-Droid refuses APKs that carry it. The App Bundle for Play keeps it.
+    dependenciesInfo {
+        includeInApk = false
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

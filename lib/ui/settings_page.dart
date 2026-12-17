@@ -34,7 +34,7 @@ class SettingsPage extends StatelessWidget {
           SwitchListTile(
             title: const Text('System notifications'),
             subtitle: Text(
-              Config.pushEnabled
+              center.usesPush
                   ? 'Push notifications for messages, comments, mentions and followers'
                   : 'Shown while the app is open, and checked every 15 minutes in background',
             ),

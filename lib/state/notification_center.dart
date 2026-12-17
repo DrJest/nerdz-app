@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -12,6 +10,7 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/config.dart';
+import 'package:nerdz/state/push.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:workmanager/workmanager.dart';
@@ -210,6 +209,9 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   /// back on or after a new login, and each listener would open the tapped page once more.
   bool _pushListening = false;
 
+  /// Push notifications are configured and this build can receive them (not the F-Droid one).
+  bool get usesPush => pushAvailable && Config.pushEnabled;
+
   /// The last page opened from a notification, and when: one tap opens one page.
   String? _lastTap;
   DateTime _lastTapTime = DateTime.fromMillisecondsSinceEpoch(0);
@@ -307,7 +309,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     if (prefs.getDouble(_lastSeenKey) == null) {
       await prefs.setDouble(_lastSeenKey, DateTime.now().millisecondsSinceEpoch / 1000);
     }
-    if (Config.pushEnabled && _mobile) {
+    if (usesPush && _mobile) {
       await _startPush();
     } else if (_mobile) {
       await Workmanager().registerPeriodicTask(
@@ -322,40 +324,23 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _startPush() async {
     try {
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(
-          options: const FirebaseOptions(
-            apiKey: Config.fcmApiKey,
-            appId: Config.fcmAppId,
-            messagingSenderId: Config.fcmSenderId,
-            projectId: Config.fcmProjectId,
-          ),
-        );
-      }
-      final messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission();
-      // The API sends to registration tokens (the "token" target of FCM HTTP v1): keep
-      // getToken until the server supports the installation ids of register()/onRegistered.
-      // ignore: deprecated_member_use
-      final token = await messaging.getToken();
-      if (token != null) {
-        _pushToken = token;
-        await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
-      }
-      if (!_pushListening) {
-        _pushListening = true;
-        // Registration tokens, see getToken above.
-        // ignore: deprecated_member_use
-        messaging.onTokenRefresh.listen((t) async {
+      await startPush(
+        onToken: (token) async {
+          _pushToken = token;
+          await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
+        },
+        onTokenRefresh: (token) async {
           if (!enabled) return;
-          _pushToken = t;
-          await api.registerDevice(t, Platform.isIOS ? 'ios' : 'android');
-        });
-        FirebaseMessaging.onMessageOpenedApp.listen((m) => _openData(m.data));
-        // the notification that started the app
-        final initial = await messaging.getInitialMessage();
-        if (initial != null) Future.delayed(const Duration(milliseconds: 600), () => _openData(initial.data));
-      }
+          _pushToken = token;
+          await api.registerDevice(token, Platform.isIOS ? 'ios' : 'android');
+        },
+        onOpen: _openData,
+        listen: () {
+          if (_pushListening) return false;
+          _pushListening = true;
+          return true;
+        },
+      );
     } on Object catch (e) {
       debugPrint('push notifications unavailable: $e');
     }
@@ -444,7 +429,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
         if (postKey(project, project ? event.project : event.profile, event.pid) == openPost) return;
       }
       // with push notifications the system shows them when the app is in background
-      if (!_foreground && Config.pushEnabled && _pushToken != null) return;
+      if (!_foreground && usesPush && _pushToken != null) return;
       final (title, body) = event.describe();
       _show(_nextId++, title, body, data);
     } on Object catch (_) {}

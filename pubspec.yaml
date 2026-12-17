@@ -16,7 +16,10 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+# NERDZ: the version of the next release, bumped before tagging it vX.Y.Z (the release workflow
+# checks it). The build number is MAJOR*1000000 + MINOR*1000 + PATCH, like tool/release.sh
+# computes it; F-Droid reads both from here.
+version: 1.0.5+1000005
 
 environment:
   sdk: ^3.14.3
