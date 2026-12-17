@@ -48,10 +48,11 @@ make_current_version_link: false
 EOF
 chmod 600 "$work/config.yml"
 
-# as the calling user, so the files stay theirs; git in the image must then trust its checkout
-docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e FDROID_REPO_PASSWORD \
-  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0="*" \
-  -v "$work:/repo" -w /repo "$image" update --pretty --use-date-from-apk
+# as root, the user of the image: fdroidserver is in /home/vagrant, which only its owner (uid
+# 1000) can enter, and the calling user may be another (as on GitHub's runners). The files are
+# given back to the calling user afterwards.
+docker run --rm -e FDROID_REPO_PASSWORD -v "$work:/repo" -w /repo "$image" update --pretty --use-date-from-apk
+docker run --rm --entrypoint chown -v "$work:/repo" "$image" -R "$(id -u):$(id -g)" /repo
 
 mkdir -p "$out"
 rm -rf "$out/repo"
