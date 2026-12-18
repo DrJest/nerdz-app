@@ -233,6 +233,14 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   bool _running = false;
   bool _connecting = false;
   bool _foreground = true;
+
+  /// The app is on screen (resumed, or inactive under a system dialog or the notification
+  /// shade): the stream keeps the user online only then.
+  bool _visible = true;
+
+  /// The open stream asked to keep the user online (nerdz.online).
+  bool _wsOnline = false;
+  Timer? _onlineSync;
   bool enabled = true;
   String? _pushToken;
   int _nextId = 1;
@@ -297,6 +305,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _reconnect?.cancel();
+    _onlineSync?.cancel();
     await _wsSub?.cancel();
     await _ws?.sink.close();
     _ws = null;
@@ -474,16 +483,19 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     _reconnect?.cancel();
     try {
       final uri = await api.streamUri();
-      // nerdz.read: the stream says also when notifications or PMs are read elsewhere
-      final ws = WebSocketChannel.connect(uri, protocols: const ['nerdz', 'nerdz.read']);
+      final online = _visible;
+      final ws = WebSocketChannel.connect(uri, protocols: streamProtocols(online: online));
       await ws.ready;
       if (!_running) {
         await ws.sink.close();
         return;
       }
       _ws = ws;
+      _wsOnline = online;
       _attempt = 0;
       notifyListeners();
+      // shown or hidden while connecting
+      if (online != _visible) _scheduleOnlineSync();
       _wsSub = ws.stream.listen(_onMessage, onDone: _scheduleReconnect, onError: (_) => _scheduleReconnect());
       // events lost while disconnected
       unawaited(refresh());
@@ -493,6 +505,33 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       _connecting = false;
     }
+  }
+
+  /// The subprotocols of the stream: nerdz.read, the events of what is read elsewhere; with
+  /// [online], nerdz.online: the API keeps the user online while connected, as the website does.
+  @visibleForTesting
+  static List<String> streamProtocols({required bool online}) => ['nerdz', 'nerdz.read', if (online) 'nerdz.online'];
+
+  /// Whether the app counts as on screen, for the online status.
+  @visibleForTesting
+  static bool isVisible(AppLifecycleState state) =>
+      state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+
+  /// Reconnects the stream when it asks for the online status and the app is no longer on screen,
+  /// or the other way round. Delayed, so that quick switches don't reconnect each time.
+  void _scheduleOnlineSync() {
+    _onlineSync?.cancel();
+    _onlineSync = Timer(const Duration(seconds: 2), () async {
+      final ws = _ws;
+      if (!_running || ws == null || _wsOnline == _visible) return;
+      // closed on purpose: no reconnection with back-off
+      await _wsSub?.cancel();
+      _wsSub = null;
+      _ws = null;
+      await ws.sink.close();
+      _attempt = 0;
+      await _connect();
+    });
   }
 
   void _scheduleReconnect() {
@@ -538,6 +577,11 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    final visible = isVisible(state);
+    if (visible != _visible) {
+      _visible = visible;
+      _scheduleOnlineSync();
+    }
     if (_foreground) {
       refresh();
       if (_ws == null) {
