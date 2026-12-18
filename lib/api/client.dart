@@ -7,6 +7,15 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/config.dart';
 import 'package:nerdz/state/push_device.dart';
 
+/// The reasons of a report (POST /me/reports), with their labels.
+const reportReasons = {
+  'child_safety': 'Child sexual abuse or exploitation',
+  'illegal': 'Other illegal content',
+  'harassment': 'Harassment or hate',
+  'spam': 'Spam',
+  'other': 'Something else',
+};
+
 class ApiException implements Exception {
   new(this.status, this.message);
   final int status;
@@ -325,6 +334,17 @@ class NerdzApi {
 
   /// The public key that signs the UnifiedPush messages of the API.
   Future<String> vapidKey() async => '${await get('/me/devices/vapid')}';
+
+  /// Reports content to the administrators: [kind] is post, comment, user, project or pm;
+  /// [target] the hpid, hcid, user or project id, or pmid; [project] for posts and comments of a
+  /// project; [reason] one of [reportReasons].
+  Future<void> report({
+    required String kind,
+    required int target,
+    required String reason,
+    bool project = false,
+    String note = '',
+  }) => post('/me/reports', {'kind': kind, 'target': target, 'project': project, 'reason': reason, 'note': note});
 
   Future<void> unregisterDevice(String token) => delete('/me/devices/${Uri.encodeComponent(token)}');
 

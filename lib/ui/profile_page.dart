@@ -10,6 +10,7 @@ import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_list.dart';
+import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -73,6 +74,8 @@ class _ProfilePageState extends State<ProfilePage> {
           await SharePlus.instance.share(ShareParams(text: webUrlOfBoard(u.info)));
         case 'browser':
           await openUrl(context, webUrlOfBoard(u.info));
+        case 'report':
+          await reportContent(context, kind: 'user', target: u.info.id, what: u.info.username);
         case 'blacklist':
           final add = !(rel?.blacklisted ?? false);
           if (add &&
@@ -127,6 +130,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     value: 'blacklist',
                     child: Text(u.relation?.blacklisted ?? false ? 'Remove from blacklist' : 'Blacklist'),
                   ),
+                  const PopupMenuItem(value: 'report', child: Text('Report')),
                 ],
               ],
             ),

@@ -9,6 +9,7 @@ import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_list.dart';
+import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -78,10 +79,12 @@ class _ProjectPageState extends State<ProjectPage> {
               onSelected: (a) {
                 if (a == 'share') SharePlus.instance.share(ShareParams(text: webUrlOfBoard(p.info)));
                 if (a == 'browser') openUrl(context, webUrlOfBoard(p.info));
+                if (a == 'report') reportContent(context, kind: 'project', target: p.info.id, what: p.info.name);
               },
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'share', child: Text('Share project')),
                 PopupMenuItem(value: 'browser', child: Text('Open in browser')),
+                PopupMenuItem(value: 'report', child: Text('Report')),
               ],
             ),
         ],
