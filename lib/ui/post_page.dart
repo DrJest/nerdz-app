@@ -5,6 +5,7 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
@@ -12,6 +13,7 @@ import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_card.dart';
+import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 
 /// A post with its comments.
@@ -297,6 +299,8 @@ class _PostPageState extends State<PostPage> {
         } on Object catch (e) {
           if (mounted) showError(context, e);
         }
+      case 'report':
+        await reportContent(context, kind: 'comment', target: c.hcid, project: p.isProject, what: 'this comment');
     }
   }
 
@@ -471,6 +475,8 @@ class _CommentTile extends StatelessWidget {
                           const PopupMenuItem(value: 'quote', child: Text('Quote')),
                           if (c.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
                           if (c.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                          if (c.from.id != context.read<AppState>().myId)
+                            const PopupMenuItem(value: 'report', child: Text('Report')),
                         ],
                       ),
                     ),

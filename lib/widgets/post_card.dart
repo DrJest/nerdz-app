@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -113,6 +115,8 @@ class _PostCardState extends State<PostCard> {
         }
       case 'bookmark' || 'lurk' || 'lock':
         await _toggle(action);
+      case 'report':
+        await reportContent(context, kind: 'post', target: post.hpid, project: post.isProject, what: 'this post');
     }
   }
 
@@ -294,6 +298,11 @@ class _PostCardState extends State<PostCard> {
           const PopupMenuItem(
             value: 'delete',
             child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete')),
+          ),
+        if (post.from.id != context.read<AppState>().myId)
+          const PopupMenuItem(
+            value: 'report',
+            child: ListTile(leading: Icon(Icons.flag_outlined), title: Text('Report')),
           ),
       ],
     );

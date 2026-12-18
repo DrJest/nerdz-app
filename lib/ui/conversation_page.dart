@@ -10,6 +10,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 
 /// The private conversation with another user.
@@ -126,6 +127,38 @@ class _ConversationPageState extends State<ConversationPage> {
     }
   }
 
+  /// A message of the other user: report it, or delete it from the conversation.
+  Future<void> _otherPmActions(Pm pm) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('Report'),
+              onTap: () => Navigator.pop(c, 'report'),
+            ),
+            if (pm.canDelete)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Delete'),
+                onTap: () => Navigator.pop(c, 'delete'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'report':
+        await reportContent(context, kind: 'pm', target: pm.pmid, what: 'this message');
+      case 'delete':
+        await _deletePm(pm);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = context.watch<AppState>().myId;
@@ -184,7 +217,7 @@ class _ConversationPageState extends State<ConversationPage> {
         return Column(
           children: [
             if (newDay) _DayLabel(pm.time),
-            _Bubble(pm: pm, mine: mine, onLongPress: pm.canDelete || mine ? () => _deletePm(pm) : null),
+            _Bubble(pm: pm, mine: mine, onLongPress: mine ? () => _deletePm(pm) : () => _otherPmActions(pm)),
           ],
         );
       },
@@ -243,10 +276,10 @@ class _DayLabel extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const new({required this.pm, required this.mine, this.onLongPress});
+  const new({required this.pm, required this.mine, required this.onLongPress});
   final Pm pm;
   final bool mine;
-  final VoidCallback? onLongPress;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
