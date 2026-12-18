@@ -6,9 +6,18 @@ name: Release
 # fdroid.nerdz.eu ("F-Droid" in the README). The Linux app is attached to the GitHub release of
 # the tag ("Linux" in the README). The iOS app is built too, unsigned, to check that it still
 # builds.
+#
+# Run by hand (Actions > Release > Run workflow) with a tag, it runs again only the F-Droid job
+# of that tag: the code of the tag with the tools (tool/) of the branch it runs from, to publish
+# a release whose F-Droid job failed because of the tools.
 on:
   push:
     tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish again on F-Droid (vX.Y.Z)
+        required: true
 
 concurrency:
   group: release
@@ -17,6 +26,7 @@ concurrency:
 jobs:
   android:
     name: Android App Bundle
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: release
     env:
@@ -99,11 +109,24 @@ jobs:
     permissions:
       # the GitHub release of the tag, where F-Droid downloads our signed APKs (Binaries)
       contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      # run by hand: the tools of the branch, the rest of the tag. fdroid builds the commit of
+      # the tag (HEAD), with its own copy of tool/fdroid-prepare.sh
+      - name: Tools of ${{ github.ref_name }}
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
+          git checkout "$GITHUB_SHA" -- tool/
 
       - name: Version of pubspec.yaml
-        run: tool/version.sh --check "${GITHUB_REF_NAME#v}"
+        run: tool/version.sh --check "${TAG#v}"
 
       - name: Keys
         env:
@@ -129,7 +152,7 @@ jobs:
       - name: GitHub release with the APKs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tool/github-release.sh "$GITHUB_REF_NAME" build/fdroid/eu.nerdz.app_*.apk
+        run: tool/github-release.sh "$TAG" build/fdroid/eu.nerdz.app_*.apk
 
       - name: Repository, index signed
         env:
@@ -139,7 +162,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: fdroid-${{ github.ref_name }}
+          name: fdroid-${{ inputs.tag || github.ref_name }}
           path: ${{ runner.temp }}/fdroid-site/repo
 
       # The key may only rsync into ~/nerdz/fdroid of the server (rrsync), which nginx serves.
@@ -156,6 +179,7 @@ jobs:
   linux:
     name: Linux (GitHub release)
     # the oldest supported runner: the app then runs on the distributions with its glibc or newer
+    if: github.event_name == 'push'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -186,6 +210,7 @@ jobs:
 
   ios:
     name: iOS build (no signing)
+    if: github.event_name == 'push'
     runs-on: macos-latest
     # the hosted macOS runners are often out of capacity and the job is cancelled before it starts:
     # that must not fail the release of the Android app
