@@ -142,7 +142,7 @@ The version comes from `pubspec.yaml` (or `--version X.Y.Z`); the version code i
 
 Upload the bundle in the Play Console, together with `build/app/outputs/mapping/release/mapping.txt` to deobfuscate crash reports.
 
-**From CI**: push a tag `vX.Y.Z` and `.github/workflows/release.yml` builds version X.Y.Z with the same script, keeps the bundle and the mapping as artifacts of the run and, when a service account is set, uploads them to the internal testing track. Settings → Secrets and variables → Actions (or the `release` environment):
+**From CI**: push a tag `vX.Y.Z` and `.github/workflows/release.yml` builds version X.Y.Z with the same script, keeps the bundle and the mapping as artifacts of the run and, when a service account is set, uploads them to a Play track: internal testing, unless `PLAY_TRACK` says otherwise. Settings → Secrets and variables → Actions (or the `release` environment):
 
 | Name | Kind | Value |
 | --- | --- | --- |
@@ -153,8 +153,9 @@ Upload the bundle in the Play Console, together with `build/app/outputs/mapping/
 | `FCM_API_KEY`, `FCM_APP_ID`, `FCM_SENDER_ID`, `FCM_PROJECT_ID` | secrets | optional: push notifications |
 | `PLAY_SERVICE_ACCOUNT_JSON` | secret | optional: the JSON key of a Google Cloud service account invited in Play Console → Users and permissions with the release permissions of the app |
 | `PLAY_RELEASE_STATUS` | variable | optional: `draft` (default) or `completed` |
+| `PLAY_TRACK` | variable | optional: the track of the upload: `internal` (default), `alpha` (Play's closed testing track), the name of a closed track you created, `beta` (open testing) or `production` |
 
-The Play API cannot create an app's first release: upload the first bundle by hand. Until the app is published, uploads must stay drafts (the default); then set `PLAY_RELEASE_STATUS` to `completed` so they go out to the internal testers at once. Promote a release from internal testing to closed testing and production in the Play Console.
+The Play API cannot create an app's first release: upload the first bundle by hand. Until the app is published, uploads must stay drafts (the default); then set `PLAY_RELEASE_STATUS` to `completed` so they go out to the internal testers at once. Releases go to the track in `PLAY_TRACK`, internal testing by default; promote them from there to the next track in the Play Console.
 
 ### F-Droid
 
