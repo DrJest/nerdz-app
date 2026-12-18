@@ -68,6 +68,17 @@ void main() {
   });
 
   group('live events', () {
+    test('read events say what was read, and go to the right list', () {
+      final pms = LiveEvent({'type': 'read', 'what': 'pm'});
+      expect(pms.isRead, isTrue);
+      expect(pms.aboutPms, isTrue);
+      final notifications = LiveEvent({'type': 'read', 'what': 'notification'});
+      expect(notifications.isRead, isTrue);
+      expect(notifications.aboutPms, isFalse);
+      expect(LiveEvent({'type': 'pm', 'username': 'ada'}).aboutPms, isTrue);
+      expect(LiveEvent({'type': 'user_comment'}).isRead, isFalse);
+    });
+
     test('posts and mentions show the preview of their text', () {
       final post = LiveEvent({'type': 'user_post', 'username': 'ada', 'message': 'hi [spoiler]x[/spoiler]there'});
       expect(post.describe(), ('ada wrote on your profile', 'hi there'));

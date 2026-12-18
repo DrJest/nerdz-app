@@ -27,6 +27,13 @@ class LiveEvent {
   int get pid => int.tryParse('${data['pid'] ?? ''}') ?? 0;
   String get message => '${data['message'] ?? ''}';
 
+  /// Something was read elsewhere (another device, the website): [what] is 'notification' or 'pm'.
+  bool get isRead => type == 'read';
+  String get what => '${data['what'] ?? ''}';
+
+  /// A new private message, or private messages read elsewhere.
+  bool get aboutPms => type == 'pm' || (isRead && what == 'pm');
+
   /// When what is notified happened: the comment's time for the comments.
   DateTime? get time {
     final ts = double.tryParse('${data['timestamp'] ?? ''}');
@@ -467,7 +474,8 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     _reconnect?.cancel();
     try {
       final uri = await api.streamUri();
-      final ws = WebSocketChannel.connect(uri);
+      // nerdz.read: the stream says also when notifications or PMs are read elsewhere
+      final ws = WebSocketChannel.connect(uri, protocols: const ['nerdz', 'nerdz.read']);
       await ws.ready;
       if (!_running) {
         await ws.sink.close();
@@ -504,6 +512,8 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       if (event.type == 'ping') return;
       _events.add(event);
       refresh();
+      // read elsewhere: the counters and the lists follow, nothing to show
+      if (event.isRead) return;
       _remember(event);
       if (!enabled) return;
       if (event.type == 'pm' && _foreground && openConversation?.toLowerCase() == event.username.toLowerCase()) return;

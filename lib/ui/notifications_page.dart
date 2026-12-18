@@ -35,7 +35,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   void initState() {
     super.initState();
     _refresh();
-    _live = context.read<NotificationCenter>().events.where((e) => e.type != 'pm').listen((_) => _refresh());
+    _live = context.read<NotificationCenter>().events.where((e) => !e.aboutPms).listen((_) => _refresh());
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 400) _more();
     });
