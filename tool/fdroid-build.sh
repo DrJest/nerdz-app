@@ -55,11 +55,14 @@ git clone -q --depth 1 https://gitlab.com/fdroid/fdroidserver.git "$fdroidserver
 cp -a /work/home/. /home/vagrant/
 chown -R vagrant:vagrant /home/vagrant
 cd /home/vagrant
+# /src belongs to whoever runs the script (on GitHub, the runner: uid 1001), not to vagrant:
+# git refuses to clone a repository of another user. safe.directory in the system config, the
+# one that every git command reads, also the ones fdroid starts and their subprocesses
+git config --system --add safe.directory '*'
 apps=()
 for c in $CODES; do apps+=("eu.nerdz.app:$c"); done
 runuser -u vagrant -- env HOME=/home/vagrant PATH="$fdroidserver:$PATH" PYTHONPATH="$fdroidserver:$fdroidserver/examples" \
   PYTHONUNBUFFERED=true ANDROID_HOME=/opt/android-sdk \
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' \
   fdroid build --verbose --no-tarball "${apps[@]}"
 mkdir -p /work/out/unsigned
 cp unsigned/eu.nerdz.app_*.apk /work/out/unsigned/
