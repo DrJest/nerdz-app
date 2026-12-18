@@ -1,0 +1,1 @@
+Online status: while the app is open, others see you online, as on the website (unless you chose to appear offline).
