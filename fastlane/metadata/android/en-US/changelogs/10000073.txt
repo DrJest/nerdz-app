@@ -1,0 +1,3 @@
+Report content: posts, comments, profiles and projects have "Report" in their menu, and a long press on a private message reports it. The administrators review every report.
+The app icon fills the launcher's shape, with no white border, and follows themed icons on Android 13+.
+Notification and message counters update when you read them elsewhere, such as on the website.
