@@ -29,7 +29,8 @@ void main() {
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
-                onPressed: () => reportContent(context, kind: 'comment', target: 7, project: true, what: 'this comment'),
+                onPressed: () =>
+                    reportContent(context, kind: 'comment', target: 7, project: true, what: 'this comment'),
                 child: const Text('open'),
               ),
             ),
