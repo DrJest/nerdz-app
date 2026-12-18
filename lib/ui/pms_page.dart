@@ -31,7 +31,7 @@ class _PmsPageState extends State<PmsPage> {
   void initState() {
     super.initState();
     _load();
-    _live = context.read<NotificationCenter>().events.where((e) => e.type == 'pm').listen((_) => _load());
+    _live = context.read<NotificationCenter>().events.where((e) => e.aboutPms).listen((_) => _load());
   }
 
   @override
