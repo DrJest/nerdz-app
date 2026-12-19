@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 
 /// A text field with a BBCode toolbar and a preview.
@@ -148,6 +149,7 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(hintText: widget.hint),
           ),
+        if (!_preview) MentionSuggestions(controller: c),
       ],
     );
   }

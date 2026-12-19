@@ -11,6 +11,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
@@ -390,26 +391,33 @@ class _PostPageState extends State<PostPage> {
             border: Border(top: BorderSide(color: context.nc.border)),
           ),
           padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _reply,
-                  focusNode: _replyFocus,
-                  minLines: 1,
-                  maxLines: 6,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton.filled(
-                tooltip: 'Send',
-                onPressed: _sending ? null : _send,
-                icon: _sending
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.send, size: 20),
+              MentionSuggestions(controller: _reply),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _reply,
+                      focusNode: _replyFocus,
+                      minLines: 1,
+                      maxLines: 6,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.filled(
+                    tooltip: 'Send',
+                    onPressed: _sending ? null : _send,
+                    icon: _sending
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.send, size: 20),
+                  ),
+                ],
               ),
             ],
           ),
