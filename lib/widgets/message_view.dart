@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
@@ -228,6 +229,30 @@ class _Builder {
     if (last < t.length) spans.add(TextSpan(text: t.substring(last), style: style));
   }
 
+  /// An inline formula, `[m]…[/m]`, typeset like MathJax does on the website. It is split where
+  /// TeX allows a line break, so that a long formula wraps with the text around it.
+  void math(String tex, TextStyle style) {
+    final source = tex.trim();
+    if (source.isEmpty) return;
+    final formula = Math.tex(
+      source,
+      mathStyle: MathStyle.text,
+      textStyle: style,
+      onErrorFallback: (_) => Text(source, style: _texFallback(style)),
+    );
+    final List<Widget> parts;
+    try {
+      parts = formula.texBreak().parts;
+    } on Object catch (_) {
+      // not valid TeX: the source, as the website shows it
+      spans.add(TextSpan(text: source, style: _texFallback(style)));
+      return;
+    }
+    for (final part in parts) {
+      spans.add(WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: part));
+    }
+  }
+
   void link(String label, TextStyle style, VoidCallback onTap) {
     spans.add(
       TextSpan(
@@ -272,13 +297,10 @@ class _Builder {
         );
       case 'n':
         walk(t.children, style);
-      case 'm' || 'math':
-        spans.add(
-          TextSpan(
-            text: t.text,
-            style: style.copyWith(fontFamily: 'monospace', fontStyle: FontStyle.italic),
-          ),
-        );
+      case 'm':
+        math(t.text, style);
+      case 'math':
+        block(_DisplayMath(tex: t.text, style: style));
       case 'url':
         final url = (t.arg ?? t.text).trim();
         if (t.arg == null) {
@@ -433,6 +455,35 @@ class _Builder {
       }
     }
     return b.toString();
+  }
+}
+
+TextStyle _texFallback(TextStyle style) => style.copyWith(fontFamily: 'monospace', fontStyle: FontStyle.italic);
+
+/// A display formula, `[math]…[/math]`: centered on its own line, scrolling when it is wider.
+class _DisplayMath extends StatelessWidget {
+  const new({required this.tex, required this.style});
+  final String tex;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = tex.trim();
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: constraints.maxWidth),
+          child: Center(
+            child: Math.tex(
+              source,
+              textStyle: style,
+              onErrorFallback: (_) => Text(source, style: _texFallback(style)),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
