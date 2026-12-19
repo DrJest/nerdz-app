@@ -14,6 +14,7 @@ import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_card.dart';
+import 'package:nerdz/widgets/post_extras.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 
@@ -69,6 +70,9 @@ class _PostPageState extends State<PostPage> {
   final _scroll = ScrollController();
   final GlobalKey<State<StatefulWidget>> _focusKey = GlobalKey();
   int? _focusHcid;
+
+  /// The users whose comments on this post don't notify the current user.
+  final _muted = <int>{};
 
   NerdzApi get api => context.read<NerdzApi>();
 
@@ -129,11 +133,47 @@ class _PostPageState extends State<PostPage> {
         } on Object catch (_) {}
       }
       if (mounted) setState(() {});
+      unawaited(_loadMuted());
       await _loadNewest();
       await _markRead();
       if (widget.focusAt != null && _focusHcid == null) await _focusNotified();
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _loadMuted() async {
+    final p = _post;
+    if (p == null) return;
+    try {
+      final muted = await api.mutedUsers(p);
+      if (mounted) {
+        setState(() {
+          _muted
+            ..clear()
+            ..addAll(muted.map((u) => u.id));
+        });
+      }
+    } on Object catch (_) {
+      // the menu offers to mute: the state is only a hint
+    }
+  }
+
+  Future<void> _mute(Comment c) async {
+    final p = _post!;
+    final mute = !_muted.contains(c.from.id);
+    try {
+      await api.mute(p, c.from.id, mute);
+      if (!mounted) return;
+      setState(() => mute ? _muted.add(c.from.id) : _muted.remove(c.from.id));
+      showInfo(
+        context,
+        mute
+            ? "${c.from.username}'s comments on this post won't notify you"
+            : "${c.from.username}'s comments on this post notify you again",
+      );
+    } on Object catch (e) {
+      if (mounted) showError(context, e);
     }
   }
 
@@ -286,7 +326,22 @@ class _PostPageState extends State<PostPage> {
         _quote(c);
       case 'edit':
         final edited = await push<Comment>(context, ComposerPage.editComment(p, c));
-        if (edited != null && mounted) setState(() => c.message = edited.message);
+        if (edited != null && mounted) {
+          setState(() {
+            c
+              ..message = edited.message
+              ..revisions = edited.revisions;
+          });
+        }
+      case 'mute':
+        await _mute(c);
+      case 'votes':
+        await showVotes(context, (api) => api.commentVotes(p, c));
+      case 'history':
+        await push<void>(
+          context,
+          RevisionsPage(title: 'Edit history', current: c.message, load: (api) => api.commentRevisions(p, c)),
+        );
       case 'delete':
         if (!await confirm(context, 'Delete this comment?')) return;
         try {
@@ -346,6 +401,7 @@ class _PostPageState extends State<PostPage> {
                             key: c.hcid == _focusHcid ? _focusKey : ValueKey(c.hcid),
                             highlight: c.hcid == _focusHcid,
                             comment: c,
+                            muted: _muted.contains(c.from.id),
                             onVote: (v) => _voteComment(c, v),
                             onMenu: (a) => _commentMenu(c, a),
                           ),
@@ -428,10 +484,20 @@ class _PostPageState extends State<PostPage> {
 }
 
 class _CommentTile extends StatelessWidget {
-  const new({super.key, required this.comment, required this.onVote, required this.onMenu, this.highlight = false});
+  const new({
+    super.key,
+    required this.comment,
+    required this.onVote,
+    required this.onMenu,
+    this.highlight = false,
+    this.muted = false,
+  });
 
   final Comment comment;
   final bool highlight;
+
+  /// The author's comments on this post don't notify the current user.
+  final bool muted;
   final void Function(int) onVote;
   final void Function(String) onMenu;
 
@@ -470,6 +536,23 @@ class _CommentTile extends StatelessWidget {
                       message: fullTime(c.time),
                       child: Text(shortTime(c.time), style: TextStyle(color: nc.muted, fontSize: 12)),
                     ),
+                    if (c.revisions > 0) ...[
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => onMenu('history'),
+                        child: Text(
+                          'edited',
+                          style: TextStyle(color: nc.muted, fontSize: 12, decoration: TextDecoration.underline),
+                        ),
+                      ),
+                    ],
+                    if (muted) ...[
+                      const SizedBox(width: 6),
+                      Tooltip(
+                        message: "Muted: this user's comments here don't notify you",
+                        child: Icon(Icons.notifications_off_outlined, size: 13, color: nc.muted),
+                      ),
+                    ],
                     const Spacer(),
                     SizedBox(
                       height: 28,
@@ -483,8 +566,19 @@ class _CommentTile extends StatelessWidget {
                           const PopupMenuItem(value: 'quote', child: Text('Quote')),
                           if (c.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
                           if (c.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                          if (c.from.id != context.read<AppState>().myId)
+                          const PopupMenuItem(value: 'votes', child: Text('Who voted')),
+                          if (c.revisions > 0) const PopupMenuItem(value: 'history', child: Text('Edit history')),
+                          if (c.from.id != context.read<AppState>().myId) ...[
+                            PopupMenuItem(
+                              value: 'mute',
+                              child: Text(
+                                muted
+                                    ? "Notify me of ${c.from.username}'s comments"
+                                    : 'Mute ${c.from.username} on this post',
+                              ),
+                            ),
                             const PopupMenuItem(value: 'report', child: Text('Report')),
+                          ],
                         ],
                       ),
                     ),
@@ -494,12 +588,19 @@ class _CommentTile extends StatelessWidget {
                 Row(
                   children: [
                     _small(context, Icons.arrow_upward, c.vote == 1, nc.good, () => onVote(1)),
-                    Text(
-                      '${c.rate}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: c.rate > 0 ? nc.good : (c.rate < 0 ? nc.bad : nc.muted),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => onMenu('votes'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                        child: Text(
+                          '${c.rate}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: c.rate > 0 ? nc.good : (c.rate < 0 ? nc.bad : nc.muted),
+                          ),
+                        ),
                       ),
                     ),
                     _small(context, Icons.arrow_downward, c.vote == -1, nc.bad, () => onVote(-1)),

@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/ui/people_page.dart';
+import 'package:nerdz/ui/project_form_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
@@ -62,8 +65,47 @@ class _ProjectPageState extends State<ProjectPage> {
     return d.owner || d.member || d.open;
   }
 
+  Future<void> _admin(String action) async {
+    final p = _project!;
+    switch (action) {
+      case 'edit':
+        final edited = await push<ProjectProfile>(context, ProjectFormPage(project: p));
+        if (edited != null && mounted) setState(() => _project = edited);
+      case 'members':
+        await push<void>(context, ProjectMembersPage(project: p.info));
+        await _load();
+      case 'leave':
+        final me = context.read<AppState>().myId;
+        if (!await confirm(context, 'Leave ${unescapeHtml(p.info.name)}?', action: 'Leave')) return;
+        try {
+          await api.setMember(p.info.id, me, false);
+          await _load();
+          if (mounted) showInfo(context, 'You are no longer a member');
+        } on Object catch (e) {
+          if (mounted) showError(context, e);
+        }
+      case 'delete':
+        if (!await confirmProjectDeletion(context, unescapeHtml(p.info.name))) return;
+        try {
+          await api.deleteProject(p.info.id);
+          if (!mounted) return;
+          showInfo(context, 'Project deleted');
+          Navigator.of(context).pop();
+        } on Object catch (e) {
+          if (mounted) showError(context, e);
+        }
+    }
+  }
+
   Future<void> _write() async {
-    final post = await push<Post>(context, ComposerPage.newPost(boardType: BoardType.project, board: _project!.info));
+    final post = await push<Post>(
+      context,
+      ComposerPage.newPost(
+        boardType: BoardType.project,
+        board: _project!.info,
+        canWriteNews: (_project!.details?.owner ?? false) || (_project!.details?.member ?? false),
+      ),
+    );
     if (post != null) _posts.prepend(post);
   }
 
@@ -80,11 +122,19 @@ class _ProjectPageState extends State<ProjectPage> {
                 if (a == 'share') SharePlus.instance.share(ShareParams(text: webUrlOfBoard(p.info)));
                 if (a == 'browser') openUrl(context, webUrlOfBoard(p.info));
                 if (a == 'report') reportContent(context, kind: 'project', target: p.info.id, what: p.info.name);
+                if (const {'edit', 'members', 'leave', 'delete'}.contains(a)) _admin(a);
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'share', child: Text('Share project')),
-                PopupMenuItem(value: 'browser', child: Text('Open in browser')),
-                PopupMenuItem(value: 'report', child: Text('Report')),
+              itemBuilder: (_) => [
+                if (p.details?.owner ?? false) ...const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit project')),
+                  PopupMenuItem(value: 'members', child: Text('Manage members')),
+                ],
+                if (!(p.details?.owner ?? false) && (p.details?.member ?? false))
+                  const PopupMenuItem(value: 'leave', child: Text('Leave project')),
+                const PopupMenuItem(value: 'share', child: Text('Share project')),
+                const PopupMenuItem(value: 'browser', child: Text('Open in browser')),
+                if (!(p.details?.owner ?? false)) const PopupMenuItem(value: 'report', child: Text('Report')),
+                if (p.details?.owner ?? false) const PopupMenuItem(value: 'delete', child: Text('Delete project')),
               ],
             ),
         ],

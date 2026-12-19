@@ -3,6 +3,7 @@ import 'package:nerdz/config.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/ui/account_settings_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:provider/provider.dart';
 
@@ -54,9 +55,14 @@ class SettingsPage extends StatelessWidget {
           const _Header('Account'),
           ListTile(
             leading: const Icon(Icons.manage_accounts_outlined),
-            title: const Text('Profile, password and privacy'),
-            subtitle: const Text('Edit them on the website'),
-            onTap: () => openUrl(context, '${Config.siteUrl}/preferences.php'),
+            title: const Text('Profile and account'),
+            subtitle: const Text('Biography, contacts, interests, privacy, languages'),
+            onTap: () => push<void>(context, const AccountSettingsPage()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.block_outlined),
+            title: const Text('Blacklist and whitelist'),
+            onTap: () => push<void>(context, const UserListsPage()),
           ),
           ListTile(
             leading: const Icon(Icons.apps_outlined),

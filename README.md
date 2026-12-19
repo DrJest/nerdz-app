@@ -6,29 +6,37 @@ Users log in with their NERDZ account through OAuth2: the app opens the NERDZ au
 
 ## Features
 
-The app covers everything the Minimal template (`tpl/1`) of the website offers.
+The app covers everything the Minimal template (`tpl/1`) of the website offers, and its settings. Changing the username, the e-mail address or the password, deleting the account and managing OAuth2 applications stay on the website.
 
 - **Home feed**: everything, following, or by language (Italiano, English); infinite scroll and pull to refresh.
 - **Posts**
   - Full BBCode rendering: bold, italic, underline, strike, links, images, videos, code with syntax highlighting and a copy button, quotes, spoilers, lists, alignment, `[user]`, `[project]`, `#hashtags`; long posts collapse.
   - Vote, bookmark, share, copy the link, open it in the browser.
-  - Lurk, lock notifications (author), edit, delete.
-  - Write on your profile, on someone else's profile, or in a project.
+  - Lurk, lock notifications (author), edit, delete, close and reopen the comments.
+  - Who voted, and the history of the edits.
+  - Write on your profile, on someone else's profile, or in a project, in a language, and as news where you can (your profile, or a project you own or are a member of).
   - A BBCode editor with a toolbar and a preview.
 - **Comments**
   - Live: new comments appear while the post is open.
   - Vote, quote, edit, delete, load older comments.
+  - Who voted, the history of the edits; mute someone's comments on a post.
 - **Profiles**
   - Biography, quotes, interests, contacts, birthday, online status.
   - Follow, private message, whitelist, blacklist.
   - Followers, following and friends lists.
-- **Projects**: description, goal, website, members, followers, follow; post in the project when allowed.
-- **Search**: users, projects, posts and `#tags`.
+- **Projects**
+  - Description, goal, website, members, followers, follow; post in the project when allowed.
+  - Create a project; the owner edits it, manages its members and deletes it; a member can leave it.
+- **Search**: users, projects, posts and `#tags`; popular and recent tags; the directories of all users and all projects.
 - **Notifications**
   - Comments, posts on your profile or in your projects, mentions, followers, project followers, membership and ownership.
   - Grouped per post, mark all read; tapping one opens what it is about.
 - **Private messages**: conversations, unread markers, live chat, new conversation, delete a message or a conversation.
-- **Bookmarks**, followed projects, settings (theme, notifications, account), log out.
+- **Settings**
+  - Profile, contacts, account (name, birthday, time zone), privacy and languages.
+  - Blacklist and whitelist.
+  - Theme and notifications.
+- **Bookmarks**, followed projects, log out.
 - **Badges** for unread notifications and messages.
 
 ## Notifications
