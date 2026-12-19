@@ -186,6 +186,21 @@ class NerdzApi {
 
   Future<void> whitelist(int userId, bool add) => add ? post('/me/whitelist/$userId') : delete('/me/whitelist/$userId');
 
+  /// The users the current user blacklisted ([what] blacklist) or whitelisted (whitelist).
+  Future<List<Info>> myList(String what) async =>
+      _list(await get('/me/$what'), (j) => Info.fromJson(j['info'] as Map<String, dynamic>? ?? j));
+
+  /// The preferences of the current user.
+  Future<Settings> settings() async => Settings.fromJson(_obj(await get('/me/settings')));
+
+  /// Saves [changes] (the fields of [Settings.toJson] to change) and returns the settings.
+  Future<Settings> updateSettings(Map<String, Object> changes) async =>
+      Settings.fromJson(_obj(await put('/me/settings', changes)));
+
+  /// All the users, a page at a time: [order] is name, newest or last (seen).
+  Future<List<UserProfile>> usersDirectory({String order = 'name', int offset = 0, int n = 30}) async =>
+      _list(await get('/search/users', {'order': order, 'offset': offset, 'n': n}), UserProfile.fromJson);
+
   // ---- projects ---------------------------------------------------------------------------
 
   Future<ProjectProfile> project(Object id) async => ProjectProfile.fromJson(_obj(await get('/projects/$id')));
@@ -202,6 +217,29 @@ class NerdzApi {
 
   Future<void> followProject(int projectId, bool follow) =>
       follow ? post('/me/following/projects/$projectId') : delete('/me/following/projects/$projectId');
+
+  /// All the projects the user can see, a page at a time: [order] is name or newest.
+  Future<List<ProjectProfile>> projectsDirectory({String order = 'name', int offset = 0, int n = 30}) async =>
+      _list(await get('/search/projects', {'order': order, 'offset': offset, 'n': n}), ProjectProfile.fromJson);
+
+  /// Creates a project owned by the current user: [fields] has name, description, goal,
+  /// website, photo, private, open, visible.
+  Future<ProjectProfile> createProject(Map<String, Object> fields) async =>
+      ProjectProfile.fromJson(_obj(await post('/projects', fields)));
+
+  /// Changes the [fields] of a project (not its name). Only the owner can.
+  Future<ProjectProfile> updateProject(int id, Map<String, Object> fields) async =>
+      ProjectProfile.fromJson(_obj(await put('/projects/$id', fields)));
+
+  Future<void> deleteProject(int id) => delete('/projects/$id');
+
+  /// Adds or removes a member of a project; returns the members. A member can remove itself.
+  Future<List<Info>> setMember(int projectId, int userId, bool add) async {
+    final data = add
+        ? await post('/projects/$projectId/members/$userId')
+        : await delete('/projects/$projectId/members/$userId');
+    return _list(data, (j) => Info.fromJson(j['info'] as Map<String, dynamic>? ?? j));
+  }
 
   // ---- posts ------------------------------------------------------------------------------
 
@@ -228,9 +266,15 @@ class NerdzApi {
   Future<Post> postOf(BoardType type, int boardId, int pid) async =>
       Post.fromJson(_obj(await get('${boardPath(type, boardId)}/posts/$pid')));
 
-  /// Writes on a board: on the profile of [boardId] or in a project.
-  Future<Post> newPost(BoardType type, int boardId, String message) async =>
-      Post.fromJson(_obj(await post('${boardPath(type, boardId)}/posts', {'message': message})));
+  /// Writes on a board: on the profile of [boardId] or in a project. [lang] is the language of
+  /// the post (the user's default when null); [news] is kept on the user's own board, and in the
+  /// projects of which the user is the owner or a member.
+  Future<Post> newPost(BoardType type, int boardId, String message, {String? lang, bool news = false}) async =>
+      Post.fromJson(
+        _obj(
+          await post('${boardPath(type, boardId)}/posts', {'message': message, 'lang': ?lang, if (news) 'news': true}),
+        ),
+      );
 
   Future<Post> editPost(Post p, String message) async =>
       Post.fromJson(_obj(await put(postPath(p), {'message': message})));
@@ -246,6 +290,23 @@ class NerdzApi {
 
   /// Locking a post disables its notifications.
   Future<void> lock(Post p, bool add) => add ? post('${postPath(p)}/locks') : delete('${postPath(p)}/locks');
+
+  /// Mutes [userId] on the post: their comments don't notify the current user anymore.
+  Future<void> mute(Post p, int userId, bool add) =>
+      add ? post('${postPath(p)}/locks/$userId') : delete('${postPath(p)}/locks/$userId');
+
+  /// The users muted by the current user on the post.
+  Future<List<Info>> mutedUsers(Post p) async => _list(await get('${postPath(p)}/mutes'), Info.fromJson);
+
+  /// Closes the post (nobody can comment it) or opens it again; returns the post.
+  Future<Post> close(Post p, bool closed) async =>
+      Post.fromJson(_obj(closed ? await post('${postPath(p)}/close') : await delete('${postPath(p)}/close')));
+
+  /// The earlier versions of the post, the oldest first.
+  Future<List<Revision>> postRevisions(Post p) async => _list(await get('${postPath(p)}/revisions'), Revision.fromJson);
+
+  Future<List<Vote>> postVotes(Post p) async =>
+      _list(await get('${postPath(p)}/votes'), Vote.fromJson).where((v) => v.vote != 0).toList();
 
   /// Bookmarked posts with the time of the bookmark, the last bookmarked first.
   Future<List<(Post, DateTime)>> bookmarks({DateTime? before}) async {
@@ -280,6 +341,13 @@ class NerdzApi {
 
   Future<void> voteComment(Post p, Comment c, int vote) =>
       post('${postPath(p)}/comments/${c.hcid}/votes', {'vote': vote});
+
+  Future<List<Vote>> commentVotes(Post p, Comment c) async =>
+      _list(await get('${postPath(p)}/comments/${c.hcid}/votes'), Vote.fromJson).where((v) => v.vote != 0).toList();
+
+  /// The earlier versions of the comment, the oldest first.
+  Future<List<Revision>> commentRevisions(Post p, Comment c) async =>
+      _list(await get('${postPath(p)}/comments/${c.hcid}/revisions'), Revision.fromJson);
 
   // ---- private messages -------------------------------------------------------------------
 
@@ -366,6 +434,9 @@ class NerdzApi {
 
   Future<List<ProjectProfile>> searchProjects(String q) async =>
       _list(await get('/search/projects', {'q': q}), ProjectProfile.fromJson);
+
+  /// The most used hashtags and the last used ones.
+  Future<Trends> trends() async => Trends.fromJson(_obj(await get('/search/trends')));
 
   Future<List<Post>> searchPosts(String q, {Post? older}) async {
     final data = await get('/search/posts', {

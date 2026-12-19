@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/ui/directory_page.dart';
 import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/post_list.dart';
@@ -84,9 +86,14 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
         ),
       ),
       body: _query.isEmpty
-          ? const EmptyState(
-              icon: Icons.search,
-              message: 'Find people, projects and posts.\nStart a word with # to search a tag.',
+          ? Discover(
+              onTag: (tag) {
+                _debounce?.cancel();
+                _q.text = '#$tag';
+                _tabs.index = 2;
+                setState(() => _query = '#$tag');
+              },
+              onBrowse: (projects) => push<void>(context, projects ? DirectoryPage.projects() : DirectoryPage.users()),
             )
           : TabBarView(
               controller: _tabs,

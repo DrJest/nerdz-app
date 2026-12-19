@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/bbcode_editor.dart';
 import 'package:provider/provider.dart';
@@ -10,7 +11,7 @@ enum _Mode { newPost, editPost, editComment }
 
 /// Writes a new post (on a profile or in a project) or edits a post or a comment.
 class ComposerPage extends StatefulWidget {
-  const new newPost({super.key, this.boardType = BoardType.user, this.board})
+  const new newPost({super.key, this.boardType = BoardType.user, this.board, this.canWriteNews = false})
     : _mode = _Mode.newPost,
       post = null,
       comment = null;
@@ -19,12 +20,14 @@ class ComposerPage extends StatefulWidget {
     : _mode = _Mode.editPost,
       boardType = post.type,
       board = post.to,
-      comment = null;
+      comment = null,
+      canWriteNews = false;
 
   new editComment(Post this.post, Comment this.comment, {super.key})
     : _mode = _Mode.editComment,
       boardType = post.type,
-      board = post.to;
+      board = post.to,
+      canWriteNews = false;
 
   final _Mode _mode;
   final BoardType boardType;
@@ -34,6 +37,10 @@ class ComposerPage extends StatefulWidget {
   final Post? post;
   final Comment? comment;
 
+  /// A new post in a project can be news when the user is its owner or a member. On a profile it
+  /// can be news only on the user's own.
+  final bool canWriteNews;
+
   @override
   State<ComposerPage> createState() => _ComposerPageState();
 }
@@ -41,6 +48,18 @@ class ComposerPage extends StatefulWidget {
 class _ComposerPageState extends State<ComposerPage> {
   late final TextEditingController _text;
   bool _sending = false;
+
+  /// The languages a post can have, and the one of the new post (the user's default).
+  List<String> _languages = const [];
+  String? _lang;
+  bool _news = false;
+
+  bool get _newsAllowed {
+    if (widget._mode != _Mode.newPost) return false;
+    final board = widget.board;
+    if (widget.boardType == BoardType.project) return widget.canWriteNews;
+    return board == null || board.id == context.read<AppState>().myId;
+  }
 
   @override
   void initState() {
@@ -51,6 +70,21 @@ class _ComposerPageState extends State<ComposerPage> {
       _Mode.newPost => '',
     };
     _text = TextEditingController(text: initial);
+    if (widget._mode == _Mode.newPost) _loadLanguages();
+  }
+
+  Future<void> _loadLanguages() async {
+    try {
+      final s = await context.read<NerdzApi>().settings();
+      if (mounted && s.languages.isNotEmpty) {
+        setState(() {
+          _languages = s.languages;
+          _lang = s.languages.contains(s.boardLang) ? s.boardLang : s.languages.first;
+        });
+      }
+    } on Object catch (_) {
+      // the post gets the default language
+    }
   }
 
   @override
@@ -79,10 +113,11 @@ class _ComposerPageState extends State<ComposerPage> {
       Object result;
       switch (widget._mode) {
         case _Mode.newPost:
-          final me = widget.board;
-          result = me == null
-              ? await api.newPost(BoardType.user, (await api.me()).info.id, text)
-              : await api.newPost(widget.boardType, me.id, text);
+          final board = widget.board;
+          final news = _news && _newsAllowed;
+          result = board == null
+              ? await api.newPost(BoardType.user, (await api.me()).info.id, text, lang: _lang, news: news)
+              : await api.newPost(widget.boardType, board.id, text, lang: _lang, news: news);
         case _Mode.editPost:
           result = await api.editPost(widget.post!, text);
         case _Mode.editComment:
@@ -118,6 +153,31 @@ class _ComposerPageState extends State<ComposerPage> {
           padding: const EdgeInsets.all(12),
           children: [
             BBCodeEditor(controller: _text, autofocus: true, minLines: 8),
+            if (widget._mode == _Mode.newPost && (_languages.length > 1 || _newsAllowed))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (_languages.length > 1)
+                      DropdownButton<String>(
+                        value: _lang,
+                        hint: const Text('Language'),
+                        items: [for (final l in _languages) DropdownMenuItem(value: l, child: Text(languageName(l)))],
+                        onChanged: (l) => setState(() => _lang = l),
+                      ),
+                    if (_newsAllowed)
+                      FilterChip(
+                        label: const Text('News'),
+                        tooltip: 'Show this post as news',
+                        selected: _news,
+                        onSelected: (v) => setState(() => _news = v),
+                      ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 8),
             Text(
               'BBCode: [b]bold[/b] [i]italic[/i] [url=…]link[/url] [img]…[/img] [code=lang]…[/code] '

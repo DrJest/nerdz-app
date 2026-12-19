@@ -14,6 +14,17 @@ String shortTime(DateTime t) {
 
 String fullTime(DateTime t) => DateFormat.yMMMd().add_Hm().format(t);
 
+/// The name of a language of NERDZ, from its code.
+String languageName(String code) => switch (code) {
+  'en' => 'English',
+  'it' => 'Italiano',
+  'de' => 'Deutsch',
+  'pt' => 'Português',
+  'ro' => 'Română',
+  'hr' => 'Hrvatski',
+  _ => code.toUpperCase(),
+};
+
 void showError(BuildContext context, Object e) {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)

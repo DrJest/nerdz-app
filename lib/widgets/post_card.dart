@@ -11,6 +11,7 @@ import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/post_extras.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -101,7 +102,13 @@ class _PostCardState extends State<PostCard> {
       case 'edit':
         final edited = await push<Post>(context, ComposerPage.editPost(post));
         if (edited != null) {
-          if (mounted) setState(() => post.message = edited.message);
+          if (mounted) {
+            setState(() {
+              post
+                ..message = edited.message
+                ..revisions = edited.revisions;
+            });
+          }
           widget.onChanged?.call();
         }
       case 'delete':
@@ -113,12 +120,35 @@ class _PostCardState extends State<PostCard> {
         } on Object catch (e) {
           if (mounted) showError(context, e);
         }
+      case 'close':
+        final close = !post.closed;
+        try {
+          final updated = await api.close(post, close);
+          if (mounted) {
+            setState(() {
+              post
+                ..closed = updated.closed
+                ..canComment = updated.canComment;
+            });
+          }
+          widget.onChanged?.call();
+          if (mounted) showInfo(context, close ? 'Comments closed' : 'Comments open again');
+        } on Object catch (e) {
+          if (mounted) showError(context, e);
+        }
+      case 'history':
+        await _history();
       case 'bookmark' || 'lurk' || 'lock':
         await _toggle(action);
       case 'report':
         await reportContent(context, kind: 'post', target: post.hpid, project: post.isProject, what: 'this post');
     }
   }
+
+  Future<void> _history() => push<void>(
+    context,
+    RevisionsPage(title: 'Edit history', current: post.message, load: (api) => api.postRevisions(post)),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -173,8 +203,16 @@ class _PostCardState extends State<PostCard> {
                       'NEWS',
                       style: muted.copyWith(color: nc.news, fontWeight: FontWeight.bold),
                     ),
-                  if (post.closed) Icon(Icons.lock_outline, size: 13, color: nc.muted),
-                  if (post.revisions > 0) Text('edited', style: muted),
+                  if (post.closed)
+                    Tooltip(
+                      message: 'Comments are closed',
+                      child: Icon(Icons.lock_outline, size: 13, color: nc.muted),
+                    ),
+                  if (post.revisions > 0)
+                    InkWell(
+                      onTap: _history,
+                      child: Text('edited', style: muted.copyWith(decoration: TextDecoration.underline)),
+                    ),
                 ],
               ),
             ],
@@ -193,14 +231,24 @@ class _PostCardState extends State<PostCard> {
           onTap: () => _vote(1),
           tooltip: 'Upvote',
         ),
-        SizedBox(
-          width: 28,
-          child: Text(
-            '${post.rate}',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: post.rate > 0 ? nc.good : (post.rate < 0 ? nc.bad : nc.muted),
+        Tooltip(
+          message: 'Who voted',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => showVotes(context, (api) => api.postVotes(post)),
+            child: SizedBox(
+              width: 28,
+              height: 32,
+              child: Center(
+                child: Text(
+                  '${post.rate}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: post.rate > 0 ? nc.good : (post.rate < 0 ? nc.bad : nc.muted),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -293,6 +341,19 @@ class _PostCardState extends State<PostCard> {
           const PopupMenuItem(
             value: 'edit',
             child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit')),
+          ),
+        if (post.canDelete)
+          PopupMenuItem(
+            value: 'close',
+            child: ListTile(
+              leading: Icon(post.closed ? Icons.lock_open_outlined : Icons.lock_outline),
+              title: Text(post.closed ? 'Reopen comments' : 'Close comments'),
+            ),
+          ),
+        if (post.revisions > 0)
+          const PopupMenuItem(
+            value: 'history',
+            child: ListTile(leading: Icon(Icons.history), title: Text('Edit history')),
           ),
         if (post.canDelete)
           const PopupMenuItem(

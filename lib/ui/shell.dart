@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/notification_center.dart';
@@ -10,6 +11,7 @@ import 'package:nerdz/ui/feed_page.dart';
 import 'package:nerdz/ui/notifications_page.dart';
 import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/ui/pms_page.dart';
+import 'package:nerdz/ui/project_form_page.dart';
 import 'package:nerdz/ui/search_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/widgets/avatar.dart';
@@ -150,6 +152,14 @@ class MePage extends StatelessWidget {
                 title: const Text('Projects I follow'),
                 onTap: () =>
                     push<void>(context, PeoplePage(title: 'Projects I follow', load: (api) => api.followedProjects())),
+              ),
+              ListTile(
+                leading: const Icon(Icons.create_new_folder_outlined),
+                title: const Text('New project'),
+                onTap: () async {
+                  final project = await push<ProjectProfile>(context, const ProjectFormPage());
+                  if (project != null && context.mounted) openProject(context, project.info.id);
+                },
               ),
               ListTile(
                 leading: const Icon(Icons.people_outline),

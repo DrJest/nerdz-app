@@ -276,17 +276,17 @@ class Post {
   final DateTime time;
   final String lang;
   final bool news;
-  final bool closed;
+  bool closed;
   final Info from;
   final Info to;
   int rate;
-  final int revisions;
+  int revisions;
   int comments;
   int bookmarkers;
   int lurkers;
   final String url;
   final BoardType type;
-  final bool canComment;
+  bool canComment;
   bool canBookmark;
   bool canLurk;
   final bool canEdit;
@@ -314,6 +314,7 @@ class Comment {
     required this.canDelete,
     required this.rate,
     required this.vote,
+    this.revisions = 0,
   });
   factory fromJson(Map<String, dynamic> j) => Comment(
     hcid: _int(j['hcid']),
@@ -326,6 +327,7 @@ class Comment {
     canDelete: _bool(j['canDelete']),
     rate: _int(j['rate']),
     vote: _int(j['vote']),
+    revisions: _int(j['revisions']),
   );
 
   final int hcid;
@@ -338,6 +340,161 @@ class Comment {
   final bool canDelete;
   int rate;
   int vote;
+
+  /// The number of earlier versions: the comment was edited.
+  int revisions;
+}
+
+/// A vote on a post or a comment: [vote] is 1 or -1.
+class Vote {
+  const new(this.user, this.vote);
+
+  /// The votes of posts name the voter "from", the ones of comments "user".
+  factory fromJson(Map<String, dynamic> j) =>
+      Vote(Info.fromJson((j['from'] ?? j['user']) as Map<String, dynamic>), _int(j['vote']));
+
+  final Info user;
+  final int vote;
+}
+
+/// An earlier version of a post or a comment: the message before the edit number [revNo].
+class Revision {
+  const new(this.revNo, this.message, this.time);
+
+  factory fromJson(Map<String, dynamic> j) => Revision(_int(j['revNo']), _str(j['message']), _time(j['time']));
+
+  final int revNo;
+  final String message;
+  final DateTime time;
+}
+
+/// A hashtag of the trends: [posts] is how many posts have it, [time] when it was used last.
+class Trend {
+  const new(this.tag, this.posts, this.time);
+
+  factory fromJson(Map<String, dynamic> j) =>
+      Trend(_str(j['tag']), _int(j['posts']), j['time'] == null ? null : _time(j['time']));
+
+  final String tag;
+  final int posts;
+  final DateTime? time;
+
+  /// The tag without its #.
+  String get name => tag.startsWith('#') ? tag.substring(1) : tag;
+}
+
+/// The trends of the website: the most used hashtags and the last used ones.
+class Trends {
+  const new(this.popular, this.newest);
+
+  factory fromJson(Map<String, dynamic> j) => Trends(_trends(j['popular']), _trends(j['newest']));
+
+  static List<Trend> _trends(dynamic v) =>
+      ((v as List?) ?? []).whereType<Map<String, dynamic>>().map(Trend.fromJson).toList();
+
+  final List<Trend> popular;
+  final List<Trend> newest;
+}
+
+/// The preferences of the current user (/me/settings), in plain text. [toJson] gives the
+/// fields PUT /me/settings changes.
+class Settings {
+  new({
+    this.name = '',
+    this.surname = '',
+    this.birthDate = '',
+    this.timezone = 'UTC',
+    this.lang = 'en',
+    this.boardLang = 'en',
+    this.private = false,
+    this.closed = false,
+    this.viewonline = true,
+    this.dateformat = '',
+    this.biography = '',
+    this.quotes = '',
+    this.interests = const [],
+    this.contacts = const {},
+    this.languages = const [],
+    this.timezones = const [],
+  });
+
+  factory fromJson(Map<String, dynamic> j) => Settings(
+    name: _str(j['name']),
+    surname: _str(j['surname']),
+    birthDate: _str(j['birthDate']),
+    timezone: _str(j['timezone']),
+    lang: _str(j['lang']),
+    boardLang: _str(j['boardLang']),
+    private: _bool(j['private']),
+    closed: _bool(j['closed']),
+    viewonline: _bool(j['viewonline']),
+    dateformat: _str(j['dateformat']),
+    biography: _str(j['biography']),
+    quotes: _str(j['quotes']),
+    interests: ((j['interests'] as List?) ?? []).map(_str).toList(),
+    contacts: {for (final c in contactFields) c: _str(j[c])},
+    languages: ((j['languages'] as List?) ?? []).map(_str).toList(),
+    timezones: ((j['timezones'] as List?) ?? []).map(_str).toList(),
+  );
+
+  /// The contacts of a profile, in the order the settings show them.
+  static const contactFields = [
+    'website',
+    'github',
+    'telegram',
+    'jabber',
+    'skype',
+    'steam',
+    'facebook',
+    'twitter',
+    'userscript',
+  ];
+
+  String name;
+  String surname;
+
+  /// YYYY-MM-DD
+  String birthDate;
+  String timezone;
+
+  /// The language of the website, and the one of the posts the user writes.
+  String lang;
+  String boardLang;
+
+  /// Hidden from the visitors that are not logged in.
+  bool private;
+
+  /// Only the whitelisted users write on the board.
+  bool closed;
+
+  /// False shows the user offline.
+  bool viewonline;
+  String dateformat;
+  String biography;
+
+  /// One per line.
+  String quotes;
+  List<String> interests;
+  Map<String, String> contacts;
+  final List<String> languages;
+  final List<String> timezones;
+
+  Map<String, Object> toJson() => {
+    'name': name,
+    'surname': surname,
+    'birthDate': birthDate,
+    'timezone': timezone,
+    'lang': lang,
+    'boardLang': boardLang,
+    'private': private,
+    'closed': closed,
+    'viewonline': viewonline,
+    'dateformat': dateformat,
+    'biography': biography,
+    'quotes': quotes,
+    'interests': interests,
+    ...contacts,
+  };
 }
 
 /// The last message of a conversation (/me/pms).
