@@ -1,0 +1,1 @@
+Mentions: type @ and the start of a name to pick a user. Math formulas ([m] and [math]) are typeset, as on the website.
