@@ -1,0 +1,1 @@
+Settings: profile, contacts, privacy, languages, blacklist and whitelist. Create and manage projects and their members. Browse all users and projects, and popular tags. See who voted and the edit history; close comments, mute someone on a post, write news in a language.
