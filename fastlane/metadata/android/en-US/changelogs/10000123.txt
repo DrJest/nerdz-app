@@ -1,0 +1,1 @@
+Messages in Markdown: the app renders and writes the format nerdz.eu stores, before and after the switch from BBCode. The editor toolbar, quotes and edits use Markdown.
