@@ -10,6 +10,8 @@
 # production NERDZ_CLIENT_ID and, for push notifications, the FCM_* values: see
 # release.example.json.
 #
+# The commit of HEAD goes into the app (Settings → About), with a link to its source code.
+#
 # The version code is derived from the version, MAJOR*1000000 + MINOR*1000 + PATCH, so it grows
 # whenever the version does and every build of one version gets the same code: Play refuses a
 # code it has already seen, so each upload needs a new version.
@@ -52,7 +54,8 @@ fi
 step "Android App Bundle $version ($code)"
 flutter build appbundle --release \
   --build-name="$version" --build-number="$code" \
-  --dart-define-from-file="$defines"
+  --dart-define-from-file="$defines" \
+  --dart-define=NERDZ_COMMIT="$(git rev-parse HEAD)"
 
 aab=build/app/outputs/bundle/release/app-release.aab
 step "signature"

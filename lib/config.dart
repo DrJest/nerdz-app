@@ -32,6 +32,10 @@ class Config {
   static const fcmSenderId = String.fromEnvironment('FCM_SENDER_ID');
   static const fcmProjectId = String.fromEnvironment('FCM_PROJECT_ID');
 
+  /// The commit the app was built from (git rev-parse HEAD), set by every release build
+  /// (tool/release.sh, tool/linux-package.sh, the F-Droid recipe); empty in development.
+  static const commit = String.fromEnvironment('NERDZ_COMMIT');
+
   static bool get pushEnabled => fcmAppId.isNotEmpty && fcmApiKey.isNotEmpty;
 
   static String get apiBase => '$apiUrl/v1';

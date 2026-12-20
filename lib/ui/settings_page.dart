@@ -3,8 +3,10 @@ import 'package:nerdz/config.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/state/release.dart';
 import 'package:nerdz/ui/account_settings_page.dart';
 import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/whats_new.dart';
 import 'package:provider/provider.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -94,8 +96,14 @@ class SettingsPage extends StatelessWidget {
             leading: const Icon(Icons.info_outline),
             title: const Text('NERDZ'),
             subtitle: Text('The app of ${Uri.parse(Config.siteUrl).host}'),
-            onTap: () => showAboutDialog(context: context, applicationName: 'NERDZ', applicationLegalese: 'AGPL-3.0'),
+            onTap: () => showAboutDialog(
+              context: context,
+              applicationName: 'NERDZ',
+              applicationVersion: app.release?.version,
+              applicationLegalese: 'AGPL-3.0',
+            ),
           ),
+          if (app.release case final release?) ..._buildInfo(context, release),
           ListTile(
             leading: const Icon(Icons.help_outline),
             title: const Text('FAQ and terms'),
@@ -110,6 +118,29 @@ class SettingsPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The version, with its changelog, and the commit it was built from: the app is open source,
+/// anyone can read the code of the build they run.
+List<Widget> _buildInfo(BuildContext context, Release release) {
+  final commitUrl = release.commitUrl;
+  return [
+    ListTile(
+      leading: const Icon(Icons.new_releases_outlined),
+      title: Text('Version ${release.version}'),
+      subtitle: const Text("What's new, the changelog"),
+      onTap: () async {
+        final notes = await release.notes();
+        if (context.mounted) await showWhatsNew(context, release, notes);
+      },
+    ),
+    ListTile(
+      leading: const Icon(Icons.commit),
+      title: Text(commitUrl == null ? 'Development build' : 'Commit ${release.shortCommit}'),
+      subtitle: Text(commitUrl == null ? 'Not built from a release commit' : 'The source code of this build'),
+      onTap: () => openUrl(context, commitUrl ?? Release.repoUrl),
+    ),
+  ];
 }
 
 class _Header extends StatelessWidget {

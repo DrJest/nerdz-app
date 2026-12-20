@@ -16,6 +16,7 @@ import 'package:nerdz/ui/search_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/post_list.dart';
+import 'package:nerdz/widgets/whats_new.dart';
 import 'package:provider/provider.dart';
 
 /// The logged in app: home, search, notifications, messages and the user's own section.
@@ -37,6 +38,16 @@ class _ShellState extends State<Shell> {
     final center = context.read<NotificationCenter>();
     unawaited(center.start(enabled: context.read<AppState>().notificationsEnabled));
     _taps = center.taps.listen(_openTarget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showWhatsNew());
+  }
+
+  /// The changelog, once, after an update.
+  void _showWhatsNew() {
+    final app = context.read<AppState>();
+    final (release, notes) = (app.release, app.whatsNew);
+    if (!mounted || release == null || notes == null) return;
+    app.whatsNewShown();
+    showWhatsNew(context, release, notes);
   }
 
   @override
