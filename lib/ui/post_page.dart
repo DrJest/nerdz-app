@@ -290,7 +290,7 @@ class _PostPageState extends State<PostPage> {
   }
 
   void _quote(Comment c) {
-    final quote = '[quote=${c.from.username}]${unescapeHtml(c.message)}[/quote]\n';
+    final quote = quoteOf(c.from.username, c.message);
     _reply.text = quote + _reply.text;
     _reply.selection = TextSelection.collapsed(offset: _reply.text.length);
     _replyFocus.requestFocus();

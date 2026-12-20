@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:nerdz/api/auth.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/config.dart';
 import 'package:nerdz/state/push_device.dart';
 
@@ -116,6 +117,7 @@ class NerdzApi {
       request.body = jsonEncode(body);
     }
     final response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 30)));
+    MessageFormat.observe(response.statusCode, response.headers);
     if (response.statusCode == 401 && retry) {
       // the token may have been revoked or expired early: refresh once
       await _refresh();

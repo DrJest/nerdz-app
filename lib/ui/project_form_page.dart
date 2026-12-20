@@ -41,8 +41,8 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
     final p = widget.project;
     final d = p?.details;
     _name = TextEditingController(text: p == null ? '' : unescapeHtml(p.info.name));
-    _description = TextEditingController(text: unescapeHtml(d?.description ?? ''));
-    _goal = TextEditingController(text: unescapeHtml(d?.goal ?? ''));
+    _description = TextEditingController(text: editableText(d?.description ?? ''));
+    _goal = TextEditingController(text: editableText(d?.goal ?? ''));
     _website = TextEditingController(text: unescapeHtml(d?.website ?? ''));
     _photo = TextEditingController(text: unescapeHtml(d?.photo ?? ''));
     _open = d?.open ?? false;

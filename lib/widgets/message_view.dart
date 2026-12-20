@@ -7,6 +7,7 @@ import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/bbcode/markdown.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/theme.dart';
 
@@ -32,13 +33,13 @@ class _MessageViewState extends State<MessageView> {
   @override
   void initState() {
     super.initState();
-    _nodes = parseBBCode(widget.message);
+    _nodes = parseMessage(widget.message);
   }
 
   @override
   void didUpdateWidget(MessageView old) {
     super.didUpdateWidget(old);
-    if (old.message != widget.message) _nodes = parseBBCode(widget.message);
+    if (old.message != widget.message) _nodes = parseMessage(widget.message);
   }
 
   @override
@@ -267,6 +268,14 @@ class _Builder {
     for (final n in nodes) {
       if (n is BBText) {
         text(n.text, style);
+      } else if (n is BBTag && n.name == 'icode') {
+        // a code span of Markdown: in the text, never parsed
+        spans.add(
+          TextSpan(
+            text: n.text,
+            style: style.copyWith(fontFamily: 'monospace', backgroundColor: context.nc.quoteBg),
+          ),
+        );
       } else if (n is BBTag) {
         tag(n, style);
       }
@@ -346,7 +355,10 @@ class _Builder {
         final inner = _Builder(context, recognizers, base)..walk(t.children, base);
         // a comment quote names its author and links the comment:
         // [commentquote=[user]bob[/user] [small][url="https://.../bob.12#c34"]→ c34[/url][/small]]
-        final header = t.arg == null ? const <BBNode>[] : parseBBCode(t.arg!);
+        // or, in Markdown, [commentquote=[user]bob[/user] <small>[→ c34](/bob.12#c34)</small>]
+        final header = t.arg == null
+            ? const <BBNode>[]
+            : (MessageFormat.markdown ? parseMarkdownInline(t.arg!) : parseBBCode(t.arg!));
         final user = header.whereType<BBTag>().where((h) => h.name == 'user').firstOrNull;
         final source = _find(header, 'url');
         final who = user != null ? user.text.trim() : (source != null ? '' : plainText(t.arg ?? ''));
