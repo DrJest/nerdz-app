@@ -11,6 +11,10 @@
 # version code as given (Flutter adds 1000*ABI only with --split-per-abi), so the codes of the
 # APKs grow with the version and never collide.
 #
+# The app shows the commit it was built from (Settings → About). The build reads it from the
+# checkout (git rev-parse HEAD), not from the recipe, whose commit F-Droid's autoupdate may write
+# as the tag name. Both builds check out the same commit, so the APKs stay the same.
+#
 # The builds are reproducible: F-Droid publishes the APKs signed by NERDZ, downloaded from the
 # GitHub release of the tag (Binaries), when its own unsigned build matches them.
 set -euo pipefail
@@ -75,6 +79,7 @@ for platform in android-arm android-arm64 android-x64; do
       - export PUB_CACHE=\$(pwd)/.pub-cache
       - \$\$flutter\$\$/bin/flutter build apk --release --target-platform=$platform
         --build-name=\$\$VERSION\$\$ --build-number=\$\$VERCODE\$\$
+        --dart-define=NERDZ_COMMIT=\$(git rev-parse HEAD)
 
 EOF
 done

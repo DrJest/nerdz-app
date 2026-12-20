@@ -11,7 +11,9 @@ cd "$(dirname "$0")/.."
 source tool/flutter_env.sh
 
 read -r name code < <(tool/version.sh)
-flutter build linux --release --build-name="$name" --build-number="$code"
+# the commit of HEAD goes into the app: Settings → About links its source code
+flutter build linux --release --build-name="$name" --build-number="$code" \
+  --dart-define=NERDZ_COMMIT="$(git rev-parse HEAD)"
 
 out=build/linux/package
 rm -rf "$out"

@@ -3,6 +3,7 @@ import 'package:nerdz/api/auth.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/config.dart';
+import 'package:nerdz/state/release.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum SessionStatus { starting, loggedOut, loggedIn }
@@ -26,6 +27,12 @@ class AppState extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.dark;
   bool notificationsEnabled = true;
 
+  /// The running version, once [start] has read it.
+  Release? release;
+
+  /// What changed in the version just installed by an update, to show once.
+  String? whatsNew;
+
   int get myId => me?.info.id ?? 0;
 
   Future<void> start() async {
@@ -38,7 +45,9 @@ class AppState extends ChangeNotifier {
         Tokens(Config.devAccessToken, Config.devRefreshToken, DateTime.now().add(const Duration(minutes: 55))),
       );
     }
-    if (await api.restore()) {
+    final restored = await api.restore();
+    await _loadRelease(prefs, returning: restored);
+    if (restored) {
       try {
         me = await api.me();
         status = SessionStatus.loggedIn;
@@ -54,6 +63,19 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  Future<void> _loadRelease(SharedPreferences prefs, {required bool returning}) async {
+    try {
+      final current = await Release.current();
+      release = current;
+      whatsNew = await current.notesAfterUpdate(prefs, returning: returning);
+    } on Object catch (_) {
+      // no version from the platform: no notes, nothing else changes
+    }
+  }
+
+  /// [whatsNew] was shown.
+  void whatsNewShown() => whatsNew = null;
 
   Future<void> login() async {
     busy = true;
