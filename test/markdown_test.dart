@@ -47,6 +47,15 @@ void main() {
     expect(tagOf(parseMarkdown('![alt](https://e.com/a.png)'), 'img').text, 'https://e.com/a.png');
   });
 
+  test('no link disappears: an empty one shows where it goes, www.… is a site', () {
+    final empty = tagOf(parseMarkdown('[](www.piedini.net)'), 'url');
+    expect(empty.arg, 'https://www.piedini.net');
+    expect(empty.text, 'www.piedini.net');
+    expect(tagOf(parseMarkdown('[piedini](www.piedini.net)'), 'url').text, 'piedini');
+    expect(tree(parseMarkdown('[](javascript:alert(1))')), 'Text(javascript:alert(1))');
+    expect(_find(tagOf(parseMarkdown('[![a](https://e.com/a.png)](https://e.com)'), 'url').children, 'img'), isNotNull);
+  });
+
   test('the tags of NERDZ', () {
     final nodes = parseMarkdown(
       r'[user]bob[/user] [project]P[/project] [m]x^2[/m] [math]\frac{a}{b}[/math] [wat] [WAT]',

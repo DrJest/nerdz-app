@@ -132,6 +132,8 @@ String? _href(String? href) {
   if (href == null) return null;
   final h = href.trim();
   if (h.startsWith('/') && !h.startsWith('//')) return '${Config.siteUrl}$h';
+  // www.… is a site, as in the text
+  if (RegExp(r'^www\.[^\s/]+\.\S+$', caseSensitive: false).hasMatch(h)) return 'https://$h';
   final scheme = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*):').firstMatch(h)?[1]?.toLowerCase();
   return scheme == 'http' || scheme == 'https' || scheme == 'mailto' ? h : null;
 }
@@ -307,7 +309,11 @@ List<BBNode> _inline(md.Node n) {
       return const [BBText('\n')];
     case 'a':
       final href = _href(n.attributes['href']);
-      final label = _inlines(children);
+      var label = _inlines(children);
+      // a link without text shows where it goes, and nothing written ever disappears
+      if (n.textContent.trim().isEmpty && !children.any((c) => c is md.Element && c.tag == 'img')) {
+        label = [BBText((n.attributes['href'] ?? '').trim())];
+      }
       if (href == null) return label;
       return [BBTag('url', href, label)];
     case 'img':
