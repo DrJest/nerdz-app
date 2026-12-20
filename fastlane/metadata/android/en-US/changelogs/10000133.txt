@@ -1,0 +1,1 @@
+A link without text shows its address, and a link to www.… opens the site: no link disappears from a message anymore.
