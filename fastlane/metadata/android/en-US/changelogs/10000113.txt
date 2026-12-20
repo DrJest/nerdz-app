@@ -1,0 +1,1 @@
+Settings show the version and the commit the app was built from, with links to the changelog and to the source code. After an update the app shows what changed.
