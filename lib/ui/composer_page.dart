@@ -65,8 +65,8 @@ class _ComposerPageState extends State<ComposerPage> {
   void initState() {
     super.initState();
     final initial = switch (widget._mode) {
-      _Mode.editPost => unescapeHtml(widget.post!.message),
-      _Mode.editComment => unescapeHtml(widget.comment!.message),
+      _Mode.editPost => editableText(widget.post!.message),
+      _Mode.editComment => editableText(widget.comment!.message),
       _Mode.newPost => '',
     };
     _text = TextEditingController(text: initial);
@@ -180,8 +180,11 @@ class _ComposerPageState extends State<ComposerPage> {
               ),
             const SizedBox(height: 8),
             Text(
-              'BBCode: [b]bold[/b] [i]italic[/i] [url=…]link[/url] [img]…[/img] [code=lang]…[/code] '
-              '[quote]…[/quote] [spoiler]…[/spoiler] [user]name[/user] #hashtag',
+              MessageFormat.markdown
+                  ? 'Markdown: **bold** *italic* [link](https://…) ![image](https://…) ```lang code``` '
+                        '> quote, [spoiler] on its own line, [user]name[/user] #hashtag'
+                  : 'BBCode: [b]bold[/b] [i]italic[/i] [url=…]link[/url] [img]…[/img] [code=lang]…[/code] '
+                        '[quote]…[/quote] [spoiler]…[/spoiler] [user]name[/user] #hashtag',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

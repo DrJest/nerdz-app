@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/config.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
@@ -191,7 +192,14 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       padding: const EdgeInsets.only(bottom: 24),
       children: [
         const _Section('Profile'),
-        _field('biography', 'Biography', s.biography, (v) => s.biography = v, hint: 'BBCode works here', lines: 3),
+        _field(
+          'biography',
+          'Biography',
+          s.biography,
+          (v) => s.biography = v,
+          hint: MessageFormat.markdown ? 'Markdown works here' : 'BBCode works here',
+          lines: 3,
+        ),
         _field('quotes', 'Quotes', s.quotes, (v) => s.quotes = v, hint: 'One per line', lines: 2),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),

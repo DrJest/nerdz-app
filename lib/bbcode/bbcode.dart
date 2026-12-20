@@ -1,9 +1,13 @@
-// Parser of the NERDZ BBCode dialect.
+// Parser of the NERDZ BBCode dialect, and the format of the messages of the server: BBCode,
+// escaped for HTML, or Markdown as written (markdown.dart). [parseMessage] reads either.
 //
 // Messages are stored HTML-escaped (the website and the API run htmlspecialchars before
 // saving), so the text is unescaped here. The result is a tree of [BBNode]: text, or a tag
 // with its argument and children. Code blocks are never parsed, unknown or unbalanced tags
 // stay as text, like on the website.
+
+import 'package:flutter/foundation.dart';
+import 'package:nerdz/bbcode/markdown.dart';
 
 /// Tags that have a closing tag.
 const pairedTags = {
@@ -90,6 +94,47 @@ String unescapeHtml(String s) {
     }
     return m[0]!;
   });
+}
+
+/// The format of the messages of the server: Markdown, stored as written, when the API names it
+/// in the header of its responses; BBCode, escaped for HTML, before (a server without it).
+abstract final class MessageFormat {
+  static const header = 'x-nerdz-message-format';
+
+  /// Whether the messages are Markdown, as the last answer of the API told
+  /// ([MessageFormat.observe]): BBCode until the first one.
+  static final ValueNotifier<bool> notifier = ValueNotifier(false);
+
+  static bool get markdown => notifier.value;
+  static set markdown(bool value) => notifier.value = value;
+
+  /// Reads the format from the headers of an answer of the API. An error page of a proxy in
+  /// between has no header: only an answer of the API changes it.
+  static void observe(int status, Map<String, String> headers) {
+    final value = headers[header];
+    if (value != null) {
+      markdown = value.trim().toLowerCase() == 'markdown';
+    } else if (status >= 200 && status < 300) {
+      markdown = false;
+    }
+  }
+}
+
+/// Parses a message as the server stores it, in its format.
+List<BBNode> parseMessage(String stored, {bool cut = false}) =>
+    MessageFormat.markdown ? parseMarkdown(stored, cut: cut) : parseBBCode(stored, cut: cut);
+
+/// The text of a message to edit, as its author wrote it.
+String editableText(String stored) => MessageFormat.markdown ? stored : unescapeHtml(stored);
+
+/// The text of a message to send for a preview of it, as the server would store it.
+String storedText(String written) => MessageFormat.markdown ? written : escapeHtml(written);
+
+/// A quote of [message] by [username], to put in a reply.
+String quoteOf(String username, String message) {
+  if (!MessageFormat.markdown) return '[quote=$username]${unescapeHtml(message)}[/quote]\n';
+  final lines = message.trimRight().split('\n').map((l) => l.isEmpty ? '>' : '> $l');
+  return '> **$username:**\n${lines.join('\n')}\n\n';
 }
 
 abstract class BBNode {
@@ -313,7 +358,7 @@ String plainText(String escaped, {int? max}) {
     }
   }
 
-  walk(parseBBCode(escaped));
+  walk(parseMessage(escaped));
   var s = buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
   if (max != null && s.runes.length > max) {
     s = '${String.fromCharCodes(s.runes.take(max - 1))}…';
@@ -347,7 +392,7 @@ String notificationPreview(String escaped) {
     }
   }
 
-  walk(parseBBCode(escaped, cut: true));
+  walk(parseMessage(escaped, cut: true));
   var s = buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
   if (s.runes.length > previewLength) {
     s = '${String.fromCharCodes(s.runes.take(previewLength - 1)).trimRight()}…';

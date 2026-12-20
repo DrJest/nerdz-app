@@ -47,6 +47,17 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
     setState(() {});
   }
 
+  /// Wraps the selection in a block of Markdown: on lines of its own.
+  void _block(String open, String close) {
+    final sel = c.selection;
+    final start = sel.isValid ? sel.start : c.text.length;
+    final before = c.text.substring(0, start);
+    _wrap(before.isEmpty || before.endsWith('\n') ? open : '\n$open', close);
+  }
+
+  /// A link address for Markdown: in angle brackets when it holds spaces or parentheses.
+  static String _destination(String url) => RegExp(r'[\s()<>]').hasMatch(url) ? '<${url.replaceAll('>', '%3E')}>' : url;
+
   Future<void> _ask(String title, String hint, void Function(String) done) async {
     final input = TextEditingController();
     final value = await showDialog<String>(
@@ -70,28 +81,59 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
 
   @override
   Widget build(BuildContext context) {
+    // the markup of the format of the server: Markdown, or BBCode before it
+    final md = MessageFormat.markdown;
     final tools = <(IconData, String, VoidCallback)>[
-      (Icons.format_bold, 'Bold', () => _wrap('[b]', '[/b]')),
-      (Icons.format_italic, 'Italic', () => _wrap('[i]', '[/i]')),
-      (Icons.format_underline, 'Underline', () => _wrap('[u]', '[/u]')),
-      (Icons.format_strikethrough, 'Strikethrough', () => _wrap('[del]', '[/del]')),
-      (Icons.link, 'Link', () => _ask('Link', 'https://…', (v) => _wrap('[url=$v]', '[/url]'))),
-      (Icons.image_outlined, 'Image', () => _ask('Image', 'https://…/image.png', (v) => _wrap('[img]$v', '[/img]'))),
+      (Icons.format_bold, 'Bold', () => md ? _wrap('**', '**') : _wrap('[b]', '[/b]')),
+      (Icons.format_italic, 'Italic', () => md ? _wrap('*', '*') : _wrap('[i]', '[/i]')),
+      (Icons.format_underline, 'Underline', () => md ? _wrap('<u>', '</u>') : _wrap('[u]', '[/u]')),
+      (Icons.format_strikethrough, 'Strikethrough', () => md ? _wrap('~~', '~~') : _wrap('[del]', '[/del]')),
+      (
+        Icons.link,
+        'Link',
+        () => _ask('Link', 'https://…', (v) => md ? _wrap('[', '](${_destination(v)})') : _wrap('[url=$v]', '[/url]')),
+      ),
+      (
+        Icons.image_outlined,
+        'Image',
+        () => _ask(
+          'Image',
+          'https://…/image.png',
+          (v) => md ? _wrap('![', '](${_destination(v)})') : _wrap('[img]$v', '[/img]'),
+        ),
+      ),
       (
         Icons.smart_display_outlined,
         'Video',
-        () => _ask('YouTube video', 'https://youtube.com/watch?v=…', (v) => _wrap('[yt]$v', '[/yt]')),
+        // a link alone on its line becomes the player
+        () => _ask(
+          'YouTube video',
+          'https://youtube.com/watch?v=…',
+          (v) => md ? _block('$v\n', '') : _wrap('[yt]$v', '[/yt]'),
+        ),
       ),
-      (Icons.code, 'Code', () => _ask('Code language', 'c, go, python, php…', (v) => _wrap('[code=$v]', '[/code]'))),
-      (Icons.format_quote, 'Quote', () => _wrap('[quote]', '[/quote]')),
-      (Icons.visibility_off_outlined, 'Spoiler', () => _wrap('[spoiler]', '[/spoiler]')),
+      (
+        Icons.code,
+        'Code',
+        () => _ask(
+          'Code language',
+          'c, go, python, php…',
+          (v) => md ? _block('```$v\n', '\n```\n') : _wrap('[code=$v]', '[/code]'),
+        ),
+      ),
+      (Icons.format_quote, 'Quote', () => md ? _block('> ', '\n') : _wrap('[quote]', '[/quote]')),
+      (
+        Icons.visibility_off_outlined,
+        'Spoiler',
+        () => md ? _block('[spoiler]\n', '\n[/spoiler]\n') : _wrap('[spoiler]', '[/spoiler]'),
+      ),
       (Icons.alternate_email, 'Mention a user', () => _ask('Mention', 'username', (v) => _wrap('[user]$v', '[/user]'))),
       (
         Icons.folder_outlined,
         'Link a project',
         () => _ask('Project', 'project name', (v) => _wrap('[project]$v', '[/project]')),
       ),
-      (Icons.format_list_bulleted, 'List', () => _wrap('[list]\n[*]', '\n[/list]')),
+      (Icons.format_list_bulleted, 'List', () => md ? _block('- ', '\n') : _wrap('[list]\n[*]', '\n[/list]')),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -136,7 +178,7 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
               border: Border.all(color: Theme.of(context).dividerColor),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: c.text.trim().isEmpty ? const Text('Nothing to preview') : MessageView(escapeHtml(c.text)),
+            child: c.text.trim().isEmpty ? const Text('Nothing to preview') : MessageView(storedText(c.text)),
           )
         else
           TextField(
