@@ -67,28 +67,33 @@ class _PostListState extends State<PostList> {
     super.dispose();
   }
 
+  /// Bumped by a refresh: a page asked for before it belongs to the old list
+  int _generation = 0;
+
   Future<void> _more() async {
     if (_loading || _done) return;
+    final generation = _generation;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final page = await widget.loader(List.unmodifiable(_posts));
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       final seen = _posts.map((p) => '${p.type}${p.hpid}').toSet();
       setState(() {
         _posts.addAll(page.where((p) => !seen.contains('${p.type}${p.hpid}')));
         _done = page.isEmpty;
       });
     } on Object catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && generation == _generation) setState(() => _error = e);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _generation) setState(() => _loading = false);
     }
   }
 
   Future<void> _refresh() async {
+    _generation++;
     setState(() {
       _posts.clear();
       _done = false;

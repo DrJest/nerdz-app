@@ -79,7 +79,8 @@ bool _openInternal(BuildContext context, Uri uri) {
   final host = uri.host.toLowerCase();
   final isNerdz = host == site.host.toLowerCase() || host == 'nerdz.eu' || host.endsWith('.nerdz.eu');
   if (!isNerdz || uri.pathSegments.length != 1) return false;
-  final seg = Uri.decodeComponent(uri.pathSegments.first);
+  // already decoded: decoding again changes "%25" and throws on a lone "%"
+  final seg = uri.pathSegments.first;
   final user = RegExp(r'^(.+)\.(\d+)?$').firstMatch(seg);
   if (user != null) {
     final pid = int.tryParse(user[2] ?? '');
@@ -95,11 +96,18 @@ bool _openInternal(BuildContext context, Uri uri) {
   return false;
 }
 
+const _openableSchemes = {'http', 'https', 'mailto'};
+
 Future<void> openUrl(BuildContext context, String url) async {
   var u = url.trim();
   if (!u.contains('://')) u = 'https://$u';
   final uri = Uri.tryParse(u);
-  if (uri == null) return;
+  // links come from what users write: only web pages and mail, not the deep links of other apps
+  // (intent:, file:, myapp://...) that a link text could hide
+  if (uri == null || !_openableSchemes.contains(uri.scheme.toLowerCase())) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
+    return;
+  }
   if (_openInternal(context, uri)) return;
   if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
