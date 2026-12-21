@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag vX.Y.Z to build the signed App Bundle of version X.Y.Z and, when a Play service
-# account is configured, upload it to the internal testing track. See "Releasing to Google Play"
+# account is configured, upload it to the closed testing track. See "Releasing to Google Play"
 # in the README for the secrets and variables. The F-Droid flavour goes to the repository of
 # fdroid.nerdz.eu ("F-Droid" in the README). The Linux app is attached to the GitHub release of
 # the tag ("Linux" in the README). The iOS app is built too, unsigned, to check that it still
@@ -89,7 +89,7 @@ jobs:
             build/app/outputs/bundle/release/app-release.aab
             build/app/outputs/mapping/release/mapping.txt
 
-      - name: Upload to Google Play (${{ vars.PLAY_TRACK || 'internal' }})
+      - name: Upload to Google Play (${{ vars.PLAY_TRACK || 'alpha' }})
         if: env.PLAY_SERVICE_ACCOUNT_JSON != ''
         uses: r0adkll/upload-google-play@v1
         with:
@@ -97,8 +97,9 @@ jobs:
           packageName: eu.nerdz.app
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
           mappingFile: build/app/outputs/mapping/release/mapping.txt
-          # internal, alpha (Play's closed testing track), a closed track of your own, beta or production
-          track: ${{ vars.PLAY_TRACK || 'internal' }}
+          # the tracks, comma-separated without spaces (the action does not trim them): internal,
+          # alpha (Play's closed testing track), a closed track of your own, beta or production
+          tracks: ${{ vars.PLAY_TRACK || 'alpha' }}
           # "draft" until the app has been published once; then set the variable to "completed"
           status: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
           releaseName: ${{ github.ref_name }}
