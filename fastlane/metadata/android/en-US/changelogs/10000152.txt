@@ -1,0 +1,1 @@
+No changes in the app since 1.0.14: this version brings the fixes of the latest releases to the testers on Google Play.
