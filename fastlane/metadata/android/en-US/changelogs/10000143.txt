@@ -1,0 +1,1 @@
+Links in messages open only web pages and mail, not other apps; an expired session logs out instead of failing; a refreshed list no longer mixes in an older page.
