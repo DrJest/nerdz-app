@@ -79,7 +79,8 @@ class NerdzApi {
     return _refreshing ??= () async {
       try {
         final t = _tokens;
-        if (t == null || t.refreshToken.isEmpty) throw UnauthorizedException();
+        // expired and nothing to refresh it with: logged out, like a refused refresh
+        if (t == null || t.refreshToken.isEmpty) throw AuthException('No refresh token');
         final fresh = await _oauth.refresh(t.refreshToken);
         await setTokens(fresh);
         return fresh;

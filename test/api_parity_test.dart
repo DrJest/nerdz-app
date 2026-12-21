@@ -62,6 +62,15 @@ Future<(NerdzApi, List<_Request>)> _api(Object? Function(http.Request) data) asy
 }
 
 void main() {
+  test('an expired session without a refresh token logs out', () async {
+    final api = NerdzApi(client: MockClient((r) async => http.Response('{}', 500)), store: _MemoryStore());
+    var unauthorized = 0;
+    api.onUnauthorized = () => unauthorized++;
+    await api.setTokens(Tokens('token', '', DateTime.now().subtract(const Duration(minutes: 1))));
+    await expectLater(api.accessToken(), throwsA(isA<UnauthorizedException>()));
+    expect((api.loggedIn, unauthorized), (false, 1));
+  });
+
   group('models', () {
     test('votes name the voter from (posts) or user (comments)', () {
       final post = Vote.fromJson({'from': _info(3, 'mitchell'), 'vote': 1});

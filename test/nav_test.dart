@@ -29,4 +29,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('other post'), findsOneWidget);
   });
+
+  testWidgets('links of other schemes than the web and mail are not opened', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        home: const Scaffold(body: Text('home')),
+      ),
+    );
+    final context = navigatorKey.currentContext!;
+    for (final url in ['otherapp://do?x=1', 'intent://scan/#Intent;scheme=zxing;end', 'file:///etc/passwd']) {
+      await openUrl(context, url);
+      await tester.pump();
+      expect(find.text('Cannot open $url'), findsOneWidget, reason: url);
+      ScaffoldMessenger.of(context).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+    }
+  });
 }

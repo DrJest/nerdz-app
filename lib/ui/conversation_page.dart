@@ -99,6 +99,7 @@ class _ConversationPageState extends State<ConversationPage> {
     setState(() => _sending = true);
     try {
       await api.sendPm(widget.other.id, text);
+      if (!mounted) return;
       _text.clear();
       await _loadNewest();
     } on Object catch (e) {

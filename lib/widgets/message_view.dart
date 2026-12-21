@@ -325,7 +325,9 @@ class _Builder {
         final name = t.text.trim();
         link(name, style.copyWith(fontWeight: FontWeight.w600), () => openProject(context, name));
       case 'wiki':
-        final lang = (t.arg ?? 'en').toLowerCase();
+        // a language code: anything else would make the link point to another host
+        final arg = (t.arg ?? '').trim().toLowerCase();
+        final lang = RegExp(r'^[a-z]{2,3}(-[a-z]+)?$').hasMatch(arg) ? arg : 'en';
         final page = plainTextOf(t.children);
         link(page, style, () => openUrl(context, 'https://$lang.wikipedia.org/wiki/${Uri.encodeComponent(page)}'));
       case 'hr':

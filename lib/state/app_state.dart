@@ -36,6 +36,17 @@ class AppState extends ChangeNotifier {
   int get myId => me?.info.id ?? 0;
 
   Future<void> start() async {
+    try {
+      await _start();
+    } on Object catch (e) {
+      // the preferences or the stored session can't be read: the login page, not a spinner forever
+      status = SessionStatus.loggedOut;
+      error = '$e';
+      notifyListeners();
+    }
+  }
+
+  Future<void> _start() async {
     final prefs = await SharedPreferences.getInstance();
     themeMode = ThemeMode.values.firstWhere((m) => m.name == prefs.getString('theme'), orElse: () => ThemeMode.dark);
     notificationsEnabled = prefs.getBool('notifications') ?? true;

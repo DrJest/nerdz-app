@@ -461,7 +461,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     if (key == _lastTap && now.difference(_lastTapTime) < const Duration(seconds: 3)) return;
     _lastTap = key;
     _lastTapTime = now;
-    _taps.add(target);
+    if (!_taps.isClosed) _taps.add(target);
   }
 
   Future<void> refresh() async {
@@ -628,9 +628,18 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     await prefs.setDouble(_lastSeenKey, newest);
   }
 
+  bool _disposed = false;
+
+  // stop() and the refreshes in flight finish after dispose: they must not notify then
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
-    stop();
+    _disposed = true;
+    unawaited(stop());
     _events.close();
     _taps.close();
     super.dispose();
