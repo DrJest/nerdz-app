@@ -9,6 +9,11 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   GtkCssProvider* titlebar_css;
   FlMethodChannel* window_channel;
+  GtkWindow* window;
+  // The size of the window when it is not maximized, and if it is.
+  gint width;
+  gint height;
+  gboolean maximized;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -19,23 +24,91 @@ static gchar* window_settings_path() {
                           "window.ini", nullptr);
 }
 
-// The user wants the title bar of the desktop, not the one of the app.
-static gboolean uses_system_titlebar() {
+// Empty without the file: the keys that are not there read as false and 0.
+static GKeyFile* load_window_settings() {
   g_autofree gchar* path = window_settings_path();
-  g_autoptr(GKeyFile) settings = g_key_file_new();
-  // without the file, or the key: false
-  return g_key_file_load_from_file(settings, path, G_KEY_FILE_NONE, nullptr) &&
-         g_key_file_get_boolean(settings, "window", "system-titlebar", nullptr);
+  GKeyFile* settings = g_key_file_new();
+  g_key_file_load_from_file(settings, path, G_KEY_FILE_NONE, nullptr);
+  return settings;
 }
 
-static gboolean save_system_titlebar(gboolean system, GError** error) {
+static gboolean save_window_settings(GKeyFile* settings, GError** error) {
   g_autofree gchar* path = window_settings_path();
   g_autofree gchar* folder = g_path_get_dirname(path);
   // a failure shows when the file is written
   g_mkdir_with_parents(folder, 0700);
-  g_autoptr(GKeyFile) settings = g_key_file_new();
-  g_key_file_set_boolean(settings, "window", "system-titlebar", system);
   return g_key_file_save_to_file(settings, path, error);
+}
+
+// The user wants the title bar of the desktop, not the one of the app.
+static gboolean uses_system_titlebar() {
+  g_autoptr(GKeyFile) settings = load_window_settings();
+  return g_key_file_get_boolean(settings, "window", "system-titlebar", nullptr);
+}
+
+static gboolean save_system_titlebar(gboolean system, GError** error) {
+  g_autoptr(GKeyFile) settings = load_window_settings();
+  g_key_file_set_boolean(settings, "window", "system-titlebar", system);
+  return save_window_settings(settings, error);
+}
+
+// Opens the window as it was when the app was closed.
+static void restore_window_size(MyApplication* self) {
+  g_autoptr(GKeyFile) settings = load_window_settings();
+  self->width = g_key_file_get_integer(settings, "window", "width", nullptr);
+  self->height = g_key_file_get_integer(settings, "window", "height", nullptr);
+  if (self->width < 200 || self->height < 200) {
+    self->width = 1280;
+    self->height = 860;
+  }
+  gtk_window_set_default_size(self->window, self->width, self->height);
+  self->maximized =
+      g_key_file_get_boolean(settings, "window", "maximized", nullptr);
+  if (self->maximized) gtk_window_maximize(self->window);
+}
+
+static void save_window_size(MyApplication* self) {
+  if (self->width == 0) return;  // no window was opened
+  g_autoptr(GKeyFile) settings = load_window_settings();
+  g_key_file_set_integer(settings, "window", "width", self->width);
+  g_key_file_set_integer(settings, "window", "height", self->height);
+  g_key_file_set_boolean(settings, "window", "maximized", self->maximized);
+  g_autoptr(GError) error = nullptr;
+  if (!save_window_settings(settings, &error)) {
+    g_warning("Failed to save the size of the window: %s", error->message);
+  }
+}
+
+// The desktop decides the size: maximized, full screen, or next to an edge.
+static gboolean has_fixed_size(GtkWindow* window) {
+  GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window));
+  if (gdk_window == nullptr) return gtk_window_is_maximized(window);
+  const int fixed = GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN |
+                    GDK_WINDOW_STATE_TILED;
+  return (gdk_window_get_state(gdk_window) & fixed) != 0;
+}
+
+static void window_size_cb(MyApplication* self) {
+  if (self->window == nullptr || !gtk_widget_get_mapped(GTK_WIDGET(self->window)))
+    return;
+  self->maximized = gtk_window_is_maximized(self->window);
+  if (!has_fixed_size(self->window)) {
+    gtk_window_get_size(self->window, &self->width, &self->height);
+  }
+}
+
+// Makes the window wider, on the right, up to the width of the screen.
+static void grow_window(MyApplication* self, gint by) {
+  if (self->window == nullptr || by <= 0 || has_fixed_size(self->window)) return;
+  GtkWidget* widget = GTK_WIDGET(self->window);
+  GdkMonitor* monitor = gdk_display_get_monitor_at_window(
+      gtk_widget_get_display(widget), gtk_widget_get_window(widget));
+  GdkRectangle area;
+  gdk_monitor_get_workarea(monitor, &area);
+  gint width, height;
+  gtk_window_get_size(self->window, &width, &height);
+  if (width >= area.width) return;
+  gtk_window_resize(self->window, MIN(width + by, area.width), height);
 }
 
 // Starts another instance of the app, with the same arguments.
@@ -83,6 +156,10 @@ static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
   if (g_strcmp0(name, "setDark") == 0 && has_bool) {
     set_titlebar_dark(self, fl_value_get_bool(args));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(name, "grow") == 0 &&
+             fl_value_get_type(args) == FL_VALUE_TYPE_INT) {
+    grow_window(self, static_cast<gint>(fl_value_get_int(args)));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (g_strcmp0(name, "getSystemTitleBar") == 0) {
     g_autoptr(FlValue) result = fl_value_new_bool(uses_system_titlebar());
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
@@ -96,6 +173,8 @@ static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
     }
   } else if (g_strcmp0(name, "restart") == 0) {
     g_autoptr(GError) start_error = nullptr;
+    // the new instance reads it
+    save_window_size(self);
     quit = start_again(self, &start_error);
     if (quit) {
       response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -124,7 +203,14 @@ static void my_application_activate(GApplication* application) {
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
-  gtk_window_set_default_size(window, 1280, 860);
+  self->window = window;
+  g_object_add_weak_pointer(G_OBJECT(window),
+                            reinterpret_cast<gpointer*>(&self->window));
+  restore_window_size(self);
+  g_signal_connect_object(window, "size-allocate", G_CALLBACK(window_size_cb),
+                          self,
+                          static_cast<GConnectFlags>(G_CONNECT_SWAPPED |
+                                                     G_CONNECT_AFTER));
 
   // Client side decorations, unless the user chose the ones of the desktop: the
   // title bar is ours, in the colours of the app. GTK gives it the buttons in
@@ -211,10 +297,7 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
+  save_window_size(MY_APPLICATION(application));
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
 
@@ -222,6 +305,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_weak_pointer(&self->window);
   g_clear_object(&self->titlebar_css);
   g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);

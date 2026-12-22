@@ -111,6 +111,8 @@ class _ShellState extends State<Shell> {
   /// messages. With something else on top (an edit, an image) they wait for it to close.
   void _toWide() {
     if (!mounted || _wide != true) return;
+    // from the first column, wherever they were scrolled to
+    _deck.revealStart();
     final open = rootRoutes.pages.skip(1).toList();
     if (open.isEmpty) return;
     final other = open.where((r) => r is! SpecRoute && r is! ConversationRoute).lastOrNull;

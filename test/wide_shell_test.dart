@@ -15,10 +15,12 @@ import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/feed_page.dart';
+import 'package:nerdz/ui/login_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/profile_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/ui/shell.dart';
+import 'package:nerdz/widgets/logo.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -642,4 +644,123 @@ void main() {
     expect(find.text('live'), findsNWidgets(2));
     expect(find.widgetWithText(TextButton, '2'), findsNWidgets(2));
   });
+
+  testWidgets('the filters are next to the logo in the wide layout, below it in the narrow one', (tester) async {
+    await _start(tester);
+    final logo = find.byType(NerdzLogo);
+    final filter = find.text('Everything');
+    expect(tester.getCenter(filter).dy, moreOrLessEquals(tester.getCenter(logo).dy, epsilon: 6));
+    _resize(tester, _narrow);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(filter).dy, greaterThan(tester.getBottomLeft(logo).dy));
+  });
+
+  testWidgets('the logo is in the middle of the login page', (tester) async {
+    _resize(tester, _narrow);
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AppState(_FakeApi()),
+        child: MaterialApp(theme: buildTheme(Brightness.dark), home: const LoginPage()),
+      ),
+    );
+    expect(tester.getCenter(find.byType(NerdzLogo)).dx, _narrow.width / 2);
+    expect(tester.getSize(find.byType(NerdzLogo)).width, lessThan(300));
+  });
+
+  testWidgets('the home keeps room for the buttons of the editor', (tester) async {
+    await _start(tester);
+    void check() {
+      final last = tester.getTopRight(find.byIcon(Icons.format_list_bulleted)).dx;
+      expect(last, lessThan(tester.getTopLeft(find.byType(SegmentedButton<bool>)).dx));
+    }
+
+    check();
+    await _tap(tester, find.text('text of post 9'));
+    check();
+    // too small for both: only the columns scroll
+    await _tap(tester, _button('Close column'));
+    _resize(tester, const Size(840, 900));
+    await tester.pumpAndSettle();
+    check();
+    await _tap(tester, find.text('text of post 8'));
+    check();
+    final home = tester.getRect(find.byType(FeedPage));
+    expect(home.left, inInclusiveRange(60, 70));
+    expect(tester.getTopLeft(_column(8)).dx, moreOrLessEquals(home.right, epsilon: 2));
+    await tester.dragFrom(Offset(home.right + 40, 400), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(FeedPage)), home);
+    expect(tester.getTopRight(_column(8)).dx, lessThanOrEqualTo(840));
+    // a drag brings its space in sight
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('text of post 7')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pumpAndSettle();
+    await drag.moveTo(const Offset(800, 400));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(_column(7), findsOneWidget);
+    expect(_column(8), findsOneWidget);
+  });
+
+  testWidgets('the window grows when a column does not fit', (tester) async {
+    final grown = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('eu.nerdz.app/window'), (
+      c,
+    ) async {
+      if (c.method == 'grow') grown.add(c.arguments);
+      return null;
+    });
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    expect(grown, isEmpty);
+    await _tap(tester, _button('Close column'));
+    _resize(tester, const Size(1000, 900));
+    await tester.pumpAndSettle();
+    expect(grown, isEmpty);
+    await _tap(tester, find.text('text of post 9'));
+    expect(grown, [685 + 360 - (1000 - 65)]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a window that gets wide starts from the home', (tester) async {
+    final grown = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('eu.nerdz.app/window'), (
+      c,
+    ) async {
+      if (c.method == 'grow') grown.add(c.arguments);
+      return null;
+    });
+    const spec = PageSpec.post(BoardType.user, 2, 6, label: 'ada');
+    SharedPreferences.setMockInitialValues({
+      savedColumnsKey: [spec.encode()],
+    });
+    await _start(tester, size: _narrow);
+    void atHome(int columns) {
+      final home = tester.getRect(find.byType(FeedPage));
+      expect(home.left, inInclusiveRange(60, 70));
+      expect(tester.getTopLeft(_posts.first).dx, moreOrLessEquals(home.right, epsilon: 2));
+      expect(_posts, findsNWidgets(columns));
+    }
+
+    await _tap(tester, find.text('text of post 9'));
+    _resize(tester, const Size(893, 900));
+    await tester.pumpAndSettle();
+    atHome(2);
+    // also when the columns were scrolled before
+    await tester.dragFrom(const Offset(800, 400), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(FeedPage)).dx, inInclusiveRange(60, 70));
+    expect(tester.getTopLeft(_posts.first).dx, lessThan(600));
+    grown.clear();
+    _resize(tester, _narrow);
+    await tester.pumpAndSettle();
+    _resize(tester, const Size(893, 900));
+    await tester.pumpAndSettle();
+    atHome(2);
+    // the user is resizing: the window does not change size by itself
+    expect(grown, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }

@@ -13,6 +13,7 @@ import 'package:nerdz/ui/pms_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/title_bar.dart';
 import 'package:provider/provider.dart';
 
 /// The pages that the narrow and the wide layout share. Their keys move them from one to the
@@ -20,7 +21,9 @@ import 'package:provider/provider.dart';
 typedef ShellPages = ({Widget feed, Widget search, Widget notifications, Widget me});
 
 const _paneWidth = 340.0;
-const _minHome = 400.0;
+
+/// Below this the buttons of the editor go under its preview switch.
+const _minHome = 685.0;
 const _maxHome = 740.0;
 
 /// The space on the left of the home when nothing is open around it.
@@ -110,7 +113,8 @@ class _WideShellState extends State<WideShell> {
   /// The pane is next to the home when there is room, and over it when there is not.
   Widget _feed(Deck deck) => LayoutBuilder(
     builder: (context, box) {
-      final beside = deck.pane != null && box.maxWidth - _paneWidth >= _minHome + _minColumn;
+      final beside =
+          deck.pane != null && box.maxWidth - _paneWidth >= _minHome + (deck.columns.isEmpty ? 0 : _minColumn);
       return Stack(
         children: [
           Positioned(
@@ -272,6 +276,8 @@ class _ColumnsState extends State<_Columns> {
   final GlobalKey _area = GlobalKey();
   DeckColumn? _revealed;
   int _reveals = 0;
+  int _startReveals = 0;
+  bool _dragging = false;
 
   /// Where the dragged post would become a column: null when it is not over the columns.
   int? _hover;
@@ -282,18 +288,30 @@ class _ColumnsState extends State<_Columns> {
     super.dispose();
   }
 
-  /// Scrolls to the column just opened, once it is laid out.
-  void _reveal(double width) {
-    final column = widget.deck.revealed;
-    if (column == null || (column == _revealed && column.reveals == _reveals)) return;
+  /// Once it is laid out, scrolls to what was just opened: a column, or the space for the post
+  /// being dragged. After a change of layout, to the first column. [missing] is how much wider
+  /// the window should be to show the home and a column.
+  void _reveal(double width, double missing) {
+    final deck = widget.deck;
+    final column = deck.revealed;
+    final opened = column != null && (column != _revealed || column.reveals != _reveals);
+    final dragged = deck.dragging && !_dragging;
+    final start = deck.startReveals != _startReveals;
     _revealed = column;
-    _reveals = column.reveals;
+    _reveals = column?.reveals ?? 0;
+    _startReveals = deck.startReveals;
+    _dragging = deck.dragging;
+    if (!opened && !dragged && !start) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final i = widget.deck.columns.indexOf(column);
-      if (!mounted || i < 0 || !_scroll.hasClients) return;
+      if (!mounted) return;
+      final i = opened ? deck.columns.indexOf(column) : deck.columns.length;
+      if (opened && i >= 0 && missing > 0) unawaited(growWindow(missing));
+      if (i < 0 || !_scroll.hasClients) return;
       final pos = _scroll.position;
       final left = i * width;
-      final to = pos.pixels.clamp(max(0, left + width - pos.viewportDimension), max(left, 0)).toDouble();
+      final to = start && !opened
+          ? 0.0
+          : pos.pixels.clamp(min(left, max(0, left + width - pos.viewportDimension)), left).toDouble();
       final target = min(to, pos.maxScrollExtent);
       if (target != pos.pixels) {
         _scroll.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
@@ -303,8 +321,7 @@ class _ColumnsState extends State<_Columns> {
 
   int _indexAt(Offset global, double width) {
     final area = _area.currentContext!.findRenderObject()! as RenderBox;
-    final x = area.globalToLocal(global).dx + (_scroll.hasClients ? _scroll.offset : 0);
-    return (x / width).floor().clamp(0, widget.deck.columns.length);
+    return (area.globalToLocal(global).dx / width).floor().clamp(0, widget.deck.columns.length);
   }
 
   @override
@@ -315,31 +332,49 @@ class _ColumnsState extends State<_Columns> {
         final count = deck.columns.length + (deck.dragging ? 1 : 0);
         final alone = count == 0;
         final inset = alone && deck.pane == null ? _homeInset : 0.0;
-        final home = alone ? min(box.maxWidth, _maxHome + inset) : min(max(box.maxWidth * .43, _minHome), _maxHome);
-        final rest = box.maxWidth - home;
-        final width = alone ? _minColumn : min(max(rest / count, _minColumn), _maxColumn);
-        _reveal(width);
+        final missing = alone ? 0.0 : _minHome + _minColumn - box.maxWidth;
+        // never wider than the window: this is laid out behind the narrow layout too
+        final width = min(box.maxWidth, alone ? _maxHome + inset : (box.maxWidth * .43).clamp(_minHome, _maxHome));
+        final home = SizedBox(
+          width: width,
+          height: box.maxHeight,
+          child: AnimatedPadding(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            padding: EdgeInsets.only(left: inset),
+            child: _Edge(child: widget.home),
+          ),
+        );
+        final rest = box.maxWidth - width;
+        final column = alone ? _minColumn : min(max(rest / count, _minColumn), _maxColumn);
+        _reveal(column, missing);
         return Row(
           children: [
-            SizedBox(
-              width: home,
-              child: AnimatedPadding(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
-                padding: EdgeInsets.only(left: inset),
-                child: _Edge(child: widget.home),
+            home,
+            Expanded(
+              child: _scrolling(
+                ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: rest),
+                  child: _target(column, box.maxHeight),
+                ),
               ),
             ),
-            Expanded(key: _area, child: _target(width, box.maxHeight)),
           ],
         );
       },
     );
   }
 
+  Widget _scrolling(Widget child) => Scrollbar(
+    controller: _scroll,
+    thumbVisibility: true,
+    child: SingleChildScrollView(controller: _scroll, scrollDirection: Axis.horizontal, child: child),
+  );
+
   Widget _target(double width, double height) {
     final deck = widget.deck;
     return DragTarget<Post>(
+      key: _area,
       onMove: (d) {
         final i = _indexAt(d.offset, width);
         if (i != _hover) setState(() => _hover = i);
@@ -355,15 +390,7 @@ class _ColumnsState extends State<_Columns> {
           page: (key) => PostPage(key: key, post: post),
         );
       },
-      builder: (context, _, _) => Scrollbar(
-        controller: _scroll,
-        thumbVisibility: true,
-        child: SingleChildScrollView(
-          controller: _scroll,
-          scrollDirection: Axis.horizontal,
-          child: Row(children: _row(width, height)),
-        ),
-      ),
+      builder: (context, _, _) => Row(children: _row(width, height)),
     );
   }
 

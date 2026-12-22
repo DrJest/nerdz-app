@@ -209,7 +209,7 @@ On every `vX.Y.Z` tag the `linux` job of the release workflow builds the app on 
 tar xf nerdz-X.Y.Z-linux-x64.tar.gz && nerdz/install.sh
 ```
 
-The window has a title bar of its own, in the colours of the app; Settings → System title bar goes back to the one of the desktop (kept in `~/.config/eu.nerdz.app/window.ini`, read when the app starts: a bar offers to restart it).
+The window has a title bar of its own, in the colours of the app; Settings → System title bar goes back to the one of the desktop (kept in `~/.config/eu.nerdz.app/window.ini`, with the size of the window, and read when the app starts: a bar offers to restart it).
 
 The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring that implements the Secret Service (GNOME Keyring, KWallet, KeePassXC), where it keeps the login. `tool/linux-package.sh` builds the same tarball locally; building needs `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev` (Debian/Ubuntu names).
 

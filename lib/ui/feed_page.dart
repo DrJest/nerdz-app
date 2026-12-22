@@ -4,6 +4,7 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/ui/composer_page.dart';
+import 'package:nerdz/widgets/logo.dart';
 import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
 
@@ -55,34 +56,43 @@ class _FeedPageState extends State<FeedPage> {
       FeedFilter.italian: 'Italiano',
       FeedFilter.english: 'English',
     };
+    final logo = GestureDetector(
+      onTap: _list.scrollToTop,
+      child: const NerdzLogo(style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1)),
+    );
+    final filters = ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      children: [
+        for (final f in FeedFilter.values)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: Text(labels[f]!),
+              selected: _filter == f,
+              onSelected: (_) => setState(() => _filter = f),
+            ),
+          ),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(
         leading: widget.leading,
-        title: GestureDetector(
-          onTap: _list.scrollToTop,
-          child: const Text('NERDZ', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1)),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(48),
-          child: SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              children: [
-                for (final f in FeedFilter.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(labels[f]!),
-                      selected: _filter == f,
-                      onSelected: (_) => setState(() => _filter = f),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
+        title: wide
+            ? Row(
+                children: [
+                  logo,
+                  const SizedBox(width: 12),
+                  Expanded(child: SizedBox(height: 48, child: filters)),
+                ],
+              )
+            : logo,
+        bottom: wide
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: SizedBox(height: 48, child: filters),
+              ),
       ),
       floatingActionButton: wide
           ? null

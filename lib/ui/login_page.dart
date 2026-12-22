@@ -3,6 +3,7 @@ import 'package:nerdz/config.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/widgets/logo.dart';
 import 'package:provider/provider.dart';
 
 class LoginPage extends StatelessWidget {
@@ -22,10 +23,10 @@ class LoginPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'NERDZ',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.displayMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: 2),
+                  Center(
+                    child: NerdzLogo(
+                      style: theme.textTheme.displayMedium?.copyWith(fontWeight: FontWeight.w900, letterSpacing: 2),
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(

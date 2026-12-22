@@ -68,6 +68,9 @@ class Deck extends ChangeNotifier {
 
   /// The column to scroll to.
   DeckColumn? revealed;
+
+  /// Bumped to scroll back to the first column.
+  int startReveals = 0;
   Future<void>? _restoring;
   bool _disposed = false;
 
@@ -79,6 +82,11 @@ class Deck extends ChangeNotifier {
 
   void show(DeckView v) {
     view = v;
+    notifyListeners();
+  }
+
+  void revealStart() {
+    startReveals++;
     notifyListeners();
   }
 
@@ -213,7 +221,7 @@ class Deck extends ChangeNotifier {
     } else {
       columns[columns.indexOf(old)] = column;
     }
-    _reveal(column);
+    notifyListeners();
   }
 
   /// Gives the pages of the column opened by a tap to the narrow layout. None if something that

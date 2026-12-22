@@ -12,6 +12,11 @@ const windowChannel = OptionalMethodChannel('eu.nerdz.app/window');
 /// Only there the app draws the title bar.
 bool get hasTitleBar => defaultTargetPlatform == TargetPlatform.linux;
 
+/// Makes the window wider by [width], if it can: not when it is maximized, nor on a tablet.
+Future<void> growWindow(double width) async {
+  if (hasTitleBar) await windowChannel.invokeMethod<void>('grow', width.ceil());
+}
+
 /// Keeps the title bar of the window, which the app draws on Linux (linux/runner), in the
 /// brightness of the theme.
 class TitleBarTheme extends StatefulWidget {
