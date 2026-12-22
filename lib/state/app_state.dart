@@ -6,6 +6,9 @@ import 'package:nerdz/config.dart';
 import 'package:nerdz/state/release.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// The preference with the persistent columns of the wide layout.
+const savedColumnsKey = 'columns';
+
 enum SessionStatus { starting, loggedOut, loggedIn }
 
 /// The session (who is logged in) and the preferences of the app.
@@ -115,6 +118,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> logout() async {
     await api.logout();
+    await (await SharedPreferences.getInstance()).remove(savedColumnsKey);
     me = null;
     status = SessionStatus.loggedOut;
     notifyListeners();

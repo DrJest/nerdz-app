@@ -5,6 +5,7 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/bbcode_editor.dart';
@@ -23,7 +24,7 @@ class ProjectFormPage extends StatefulWidget {
   State<ProjectFormPage> createState() => _ProjectFormPageState();
 }
 
-class _ProjectFormPageState extends State<ProjectFormPage> {
+class _ProjectFormPageState extends State<ProjectFormPage> with DraftHolder {
   late final TextEditingController _name;
   late final TextEditingController _description;
   late final TextEditingController _goal;
@@ -35,6 +36,9 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
   bool _saving = false;
 
   bool get _creating => widget.project == null;
+
+  @override
+  Iterable<TextEditingController> get draftFields => [_name, _description, _goal, _website, _photo];
 
   @override
   void initState() {
@@ -86,7 +90,7 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
       final project = _creating
           ? await api.createProject(_fields)
           : await api.updateProject(widget.project!.info.id, _fields);
-      if (mounted) Navigator.of(context).pop(project);
+      if (mounted) leavePage(context, project);
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -100,7 +104,7 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
         InputDecoration(labelText: text, hintText: hint, border: const OutlineInputBorder());
     return Scaffold(
       appBar: AppBar(
-        title: Text(_creating ? 'New project' : 'Edit project'),
+        title: ColumnTitle(_creating ? 'New project' : 'Edit project'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -111,6 +115,7 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
                   : Text(_creating ? 'Create' : 'Save'),
             ),
           ),
+          if (_creating) ...columnActions(context),
         ],
       ),
       body: SafeArea(
@@ -243,7 +248,7 @@ class _ProjectMembersPageState extends State<ProjectMembersPage> {
   Widget build(BuildContext context) {
     final members = _members;
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.project.name} · members')),
+      appBar: AppBar(title: ColumnTitle('${widget.project.name} · members')),
       body: Column(
         children: [
           Padding(

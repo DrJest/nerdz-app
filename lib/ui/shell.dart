@@ -5,15 +5,15 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
-import 'package:nerdz/ui/bookmarks_page.dart';
+import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/ui/feed_page.dart';
 import 'package:nerdz/ui/notifications_page.dart';
-import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/ui/pms_page.dart';
-import 'package:nerdz/ui/project_form_page.dart';
 import 'package:nerdz/ui/search_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
+import 'package:nerdz/ui/wide_shell.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/post_list.dart';
 import 'package:nerdz/widgets/whats_new.dart';
@@ -31,6 +31,22 @@ class _ShellState extends State<Shell> {
   int _tab = 0;
   final _feed = PostListController();
   StreamSubscription<NotificationTarget>? _taps;
+  final _deck = Deck();
+
+  /// The pages of the two layouts: with their keys they move from one to the other as they are.
+  late final ShellPages _pages = (
+    feed: FeedPage(key: GlobalKey(), controller: _feed),
+    search: SearchPage(key: GlobalKey(), embedded: true),
+    notifications: NotificationsPage(key: GlobalKey()),
+    me: MePage(key: GlobalKey()),
+  );
+
+  /// Inside the layout: it finds the columns.
+  final GlobalKey _layout = GlobalKey();
+  bool? _wide;
+
+  /// The wide layout was shown: its columns stay when the window gets narrow.
+  bool _wideBuilt = false;
 
   @override
   void initState() {
@@ -51,13 +67,89 @@ class _ShellState extends State<Shell> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final wide = isWide(context);
+    if (wide == _wide) return;
+    final first = _wide == null;
+    _wide = wide;
+    if (wide) {
+      _wideBuilt = true;
+      unawaited(_deck.restore());
+      if (!first) WidgetsBinding.instance.addPostFrameCallback((_) => _toWide());
+      _toPane();
+    } else if (!first) {
+      _toTab();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _toNarrow());
+    }
+  }
+
+  /// The tab of the narrow layout becomes a pane or a view. No listener yet: this widget builds.
+  void _toPane() {
+    _deck
+      ..view = _tab == 3 ? DeckView.messages : DeckView.feed
+      ..pane = switch (_tab) {
+        1 => DeckPane.search,
+        2 => DeckPane.notifications,
+        3 => _deck.pane,
+        4 => DeckPane.me,
+        _ => null,
+      };
+  }
+
+  void _toTab() {
+    _tab = switch ((_deck.view, _deck.pane)) {
+      (DeckView.messages, _) => 3,
+      (DeckView.settings, _) || (_, DeckPane.me) => 4,
+      (_, DeckPane.search) => 1,
+      (_, DeckPane.notifications) => 2,
+      (_, null) => 0,
+    };
+  }
+
+  /// The window got wide: the pages open over the tabs become a column, or a conversation of the
+  /// messages. With something else on top (an edit, an image) they wait for it to close.
+  void _toWide() {
+    if (!mounted || _wide != true) return;
+    final open = rootRoutes.pages.skip(1).toList();
+    if (open.isEmpty) return;
+    final other = open.where((r) => r is! SpecRoute && r is! ConversationRoute).lastOrNull;
+    if (other != null) {
+      unawaited(other.popped.then((_) => WidgetsBinding.instance.addPostFrameCallback((_) => _toWide())));
+      return;
+    }
+    final pages = open.whereType<SpecRoute<dynamic>>().map((r) => r.moved()).toList();
+    if (pages.isNotEmpty) _deck.adopt(pages);
+    for (final c in open.whereType<ConversationRoute>()) {
+      _deck.openConversation(c.other, pageKey: c.pageKey);
+    }
+    if (open.last is SpecRoute) _deck.show(DeckView.feed);
+    open.forEach(navigatorKey.currentState!.removeRoute);
+  }
+
+  /// The window got narrow: what the user was reading goes over the tabs.
+  void _toNarrow() {
+    if (!mounted || (_wide ?? true)) return;
+    final nav = navigatorKey.currentState!;
+    final conversation = _deck.conversation;
+    if (_deck.view == DeckView.messages) {
+      if (conversation == null) return;
+      _deck.closeConversation(conversation);
+      nav.push(conversationRoute(conversation.other, pageKey: conversation.pageKey));
+    } else if (_deck.view == DeckView.feed && _deck.pane == null) {
+      _deck.release().map((r) => r.moved()).forEach(nav.push);
+    }
+  }
+
+  @override
   void dispose() {
+    _deck.dispose();
     _taps?.cancel();
     super.dispose();
   }
 
   void _openTarget(NotificationTarget t) {
-    final ctx = navigatorKey.currentContext;
+    final ctx = _wide ?? false ? _layout.currentContext : navigatorKey.currentContext;
     if (ctx == null) return;
     switch (t) {
       case ConversationTarget(:final username):
@@ -77,22 +169,54 @@ class _ShellState extends State<Shell> {
       case ProjectTarget(:final name):
         openProject(ctx, name);
       case NotificationsTarget():
-        setState(() => _tab = 2);
+        if (!(_wide ?? false)) {
+          setState(() => _tab = 2);
+        } else if (_deck.view != DeckView.feed || _deck.pane != DeckPane.notifications) {
+          _deck.togglePane(DeckPane.notifications);
+        }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final wide = isWide(context);
+    return ChangeNotifierProvider<Deck>.value(
+      value: _deck,
+      child: Stack(
+        key: _layout,
+        fit: StackFit.expand,
+        children: [
+          if (_wideBuilt)
+            Offstage(
+              key: const ValueKey('wide'),
+              offstage: !wide,
+              child: TickerMode(
+                enabled: wide,
+                // hidden, it keeps a size that fits its columns
+                child: OverflowBox(
+                  minWidth: wide ? null : 1280,
+                  maxWidth: wide ? null : 1280,
+                  minHeight: wide ? null : 800,
+                  maxHeight: wide ? null : 800,
+                  // its buttons to write can be more than one, with the same tag
+                  child: HeroMode(
+                    enabled: false,
+                    child: WideShell(pages: _pages, onHome: _feed.scrollToTop),
+                  ),
+                ),
+              ),
+            ),
+          if (!wide) KeyedSubtree(key: const ValueKey('narrow'), child: _narrow(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _narrow(BuildContext context) {
     final counts = context.watch<NotificationCenter>().counts;
-    final pages = [
-      FeedPage(controller: _feed),
-      const SearchPage(embedded: true),
-      const NotificationsPage(),
-      const PmsPage(),
-      const MePage(),
-    ];
+    final (:feed, :search, :notifications, :me) = _pages;
     return Scaffold(
-      body: IndexedStack(index: _tab, children: pages),
+      body: IndexedStack(index: _tab, children: [feed, search, notifications, const PmsPage(), me]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
@@ -137,7 +261,7 @@ class MePage extends StatelessWidget {
     final app = context.watch<AppState>();
     final me = app.me;
     return Scaffold(
-      appBar: AppBar(title: const Text('Me')),
+      appBar: AppBar(title: const Text('Me'), actions: columnActions(context)),
       body: RefreshIndicator(
         onRefresh: app.refreshMe,
         child: ListView(
@@ -155,45 +279,47 @@ class MePage extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.bookmark_border),
               title: const Text('Bookmarks'),
-              onTap: () => push<void>(context, const BookmarksPage()),
+              onTap: () => open<void>(context, const PageSpec(PageKind.bookmarks)),
             ),
             if (me != null) ...[
               ListTile(
                 leading: const Icon(Icons.folder_outlined),
                 title: const Text('Projects I follow'),
-                onTap: () =>
-                    push<void>(context, PeoplePage(title: 'Projects I follow', load: (api) => api.followedProjects())),
+                onTap: () => open<void>(context, const PageSpec(PageKind.followedProjects)),
               ),
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
                 title: const Text('New project'),
                 onTap: () async {
-                  final project = await push<ProjectProfile>(context, const ProjectFormPage());
+                  final project = await open<ProjectProfile>(context, const PageSpec(PageKind.newProject));
                   if (project != null && context.mounted) openProject(context, project.info.id);
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.people_outline),
                 title: const Text('Followers'),
-                onTap: () => push<void>(context, PeoplePage.user(me.info, 'followers')),
+                onTap: () => open<void>(context, PageSpec.people(me.info, 'followers')),
               ),
               ListTile(
                 leading: const Icon(Icons.person_add_alt),
                 title: const Text('Following'),
-                onTap: () => push<void>(context, PeoplePage.user(me.info, 'following/users')),
+                onTap: () => open<void>(context, PageSpec.people(me.info, 'following/users')),
               ),
               ListTile(
                 leading: const Icon(Icons.handshake_outlined),
                 title: const Text('Friends'),
-                onTap: () => push<void>(context, PeoplePage.user(me.info, 'friends')),
+                onTap: () => open<void>(context, PageSpec.people(me.info, 'friends')),
               ),
             ],
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.settings_outlined),
-              title: const Text('Settings'),
-              onTap: () => push<void>(context, const SettingsPage()),
-            ),
+            // the bar of the wide layout has them
+            if (!isWide(context)) ...[
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.settings_outlined),
+                title: const Text('Settings'),
+                onTap: () => push<void>(context, const SettingsPage()),
+              ),
+            ],
           ],
         ),
       ),

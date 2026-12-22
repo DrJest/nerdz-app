@@ -14,7 +14,13 @@ import 'package:provider/provider.dart';
 
 /// The conversations of the current user.
 class PmsPage extends StatefulWidget {
-  const new({super.key});
+  const new({super.key, this.selected, this.changes});
+
+  /// The id of the user of the conversation shown next to the list.
+  final int? selected;
+
+  /// Notifies when the conversation next to the list changes.
+  final Listenable? changes;
 
   @override
   State<PmsPage> createState() => _PmsPageState();
@@ -24,6 +30,8 @@ class _PmsPageState extends State<PmsPage> {
   List<Conversation>? _list;
   Object? _error;
   StreamSubscription<LiveEvent>? _live;
+  late final NotificationCenter _center;
+  int _unread = 0;
 
   NerdzApi get api => context.read<NerdzApi>();
 
@@ -31,12 +39,33 @@ class _PmsPageState extends State<PmsPage> {
   void initState() {
     super.initState();
     _load();
-    _live = context.read<NotificationCenter>().events.where((e) => e.aboutPms).listen((_) => _load());
+    _center = context.read<NotificationCenter>();
+    _live = _center.events.where((e) => e.aboutPms).listen((_) => _load());
+    _unread = _center.counts.pms;
+    _center.addListener(_onCounts);
+    widget.changes?.addListener(_load);
+  }
+
+  @override
+  void didUpdateWidget(PmsPage old) {
+    super.didUpdateWidget(old);
+    if (old.changes == widget.changes) return;
+    old.changes?.removeListener(_load);
+    widget.changes?.addListener(_load);
+  }
+
+  /// A conversation was read next to the list, or elsewhere.
+  void _onCounts() {
+    if (_center.counts.pms == _unread) return;
+    _unread = _center.counts.pms;
+    _load();
   }
 
   @override
   void dispose() {
     _live?.cancel();
+    _center.removeListener(_onCounts);
+    widget.changes?.removeListener(_load);
     super.dispose();
   }
 
@@ -67,6 +96,7 @@ class _PmsPageState extends State<PmsPage> {
   Widget build(BuildContext context) {
     final me = context.watch<AppState>().myId;
     final list = _list;
+    final scheme = Theme.of(context).colorScheme;
     Widget body;
     if (list == null) {
       body = _error != null
@@ -97,6 +127,9 @@ class _PmsPageState extends State<PmsPage> {
             final unread = c.unread;
             final mine = c.from.id == me;
             return ListTile(
+              selected: other.id == widget.selected,
+              selectedColor: scheme.onSurface,
+              selectedTileColor: scheme.primary.withValues(alpha: .12),
               leading: Avatar(info: other, size: 44),
               title: Row(
                 children: [
@@ -124,7 +157,7 @@ class _PmsPageState extends State<PmsPage> {
                       margin: const EdgeInsets.only(left: 6),
                       width: 10,
                       height: 10,
-                      decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
                     ),
                 ],
               ),

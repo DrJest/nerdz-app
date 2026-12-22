@@ -6,6 +6,7 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
@@ -16,13 +17,30 @@ import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:nerdz/widgets/post_extras.dart';
+import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
+
+/// A page that can scroll to the comment a notification is about.
+abstract interface class CommentFocus {
+  void focusComment(DateTime at, {int? from, String? fromName});
+}
 
 /// A post with its comments.
 class PostPage extends StatefulWidget {
   const new({super.key, required Post this.post, this.focusComment = false})
-    : type = null,
+    : inline = false,
+      type = null,
+      board = null,
+      pid = null,
+      focusAt = null,
+      focusFrom = null,
+      focusFromName = null;
+
+  /// Only the comments, to show below the post in a list.
+  const new inline({super.key, required Post this.post, this.focusComment = false})
+    : inline = true,
+      type = null,
       board = null,
       pid = null,
       focusAt = null,
@@ -38,9 +56,11 @@ class PostPage extends StatefulWidget {
     this.focusFrom,
     this.focusFromName,
   }) : post = null,
+       inline = false,
        focusComment = false;
 
   final Post? post;
+  final bool inline;
   final BoardType? type;
   final Object? board;
   final int? pid;
@@ -56,7 +76,7 @@ class PostPage extends StatefulWidget {
   State<PostPage> createState() => _PostPageState();
 }
 
-class _PostPageState extends State<PostPage> {
+class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implements CommentFocus {
   Post? _post;
   Object? _error;
   final _comments = <Comment>[];
@@ -67,8 +87,13 @@ class _PostPageState extends State<PostPage> {
   bool _sending = false;
   StreamSubscription<LiveEvent>? _live;
   late final NotificationCenter _center;
-  String? _openKey;
-  final _scroll = ScrollController();
+
+  /// Comments came while the page was hidden: their notifications are not read yet.
+  bool _unread = false;
+  late DateTime? _focusAt = widget.focusAt;
+  late int? _focusFrom = widget.focusFrom;
+  late String? _focusFromName = widget.focusFromName;
+  final _scroll = AboveFieldScrollController();
   final GlobalKey<State<StatefulWidget>> _focusKey = GlobalKey();
   int? _focusHcid;
 
@@ -76,6 +101,34 @@ class _PostPageState extends State<PostPage> {
   final _muted = <int>{};
 
   NerdzApi get api => context.read<NerdzApi>();
+
+  @override
+  Iterable<TextEditingController> get draftFields => [_reply];
+
+  @override
+  void onScreenChanged() {
+    if (!onScreen) {
+      _center.openPosts.remove(this);
+    } else if (_unread) {
+      _markRead();
+    } else {
+      _setOpen();
+    }
+  }
+
+  /// The comments of the post on screen are shown without a notification.
+  void _setOpen() {
+    final p = _post;
+    if (p != null) _center.openPosts[this] = NotificationCenter.postKey(p.isProject, p.to.handle, p.pid);
+  }
+
+  @override
+  void focusComment(DateTime at, {int? from, String? fromName}) {
+    _focusAt = at;
+    _focusFrom = from;
+    _focusFromName = fromName;
+    _loadNewest().then((_) => _focusNotified());
+  }
 
   @override
   void initState() {
@@ -92,7 +145,7 @@ class _PostPageState extends State<PostPage> {
   @override
   void dispose() {
     _live?.cancel();
-    if (_openKey != null && _center.openPost == _openKey) _center.openPost = null;
+    _center.openPosts.remove(this);
     _reply.dispose();
     _replyFocus.dispose();
     _scroll.dispose();
@@ -110,8 +163,9 @@ class _PostPageState extends State<PostPage> {
 
   /// The comments are on screen: their notifications are read.
   Future<void> _markRead() async {
-    final p = _post;
-    if (p != null) _center.openPost = _openKey = NotificationCenter.postKey(p.isProject, p.to.handle, p.pid);
+    _unread = !onScreen;
+    if (_unread) return;
+    _setOpen();
     try {
       final counts = await api.markRead(post: _post);
       if (mounted) context.read<NotificationCenter>().setCounts(counts);
@@ -130,14 +184,15 @@ class _PostPageState extends State<PostPage> {
       } else {
         // fresh counters and permissions
         try {
-          _post = await api.postOf(_post!.type, _post!.to.id, _post!.pid);
+          _post = _post!..update(await api.postOf(_post!.type, _post!.to.id, _post!.pid));
+          postChanges.changed(_post!);
         } on Object catch (_) {}
       }
       if (mounted) setState(() {});
       unawaited(_loadMuted());
       await _loadNewest();
       await _markRead();
-      if (widget.focusAt != null && _focusHcid == null) await _focusNotified();
+      if (_focusAt != null && _focusHcid == null) await _focusNotified();
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -201,6 +256,7 @@ class _PostPageState extends State<PostPage> {
           p.comments += added.length;
         }
       });
+      postChanges.changed(p);
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -212,11 +268,11 @@ class _PostPageState extends State<PostPage> {
   /// was extended later has a later time; the first comment from then on is the next best.
   /// Mentions in the post itself match no comment: the page stays on the post.
   Comment? _notified() {
-    final at = widget.focusAt!;
+    final at = _focusAt!;
     bool byAuthor(Comment c) =>
-        (widget.focusFrom == null && widget.focusFromName == null) ||
-        c.from.id == widget.focusFrom ||
-        c.from.username.toLowerCase() == widget.focusFromName?.toLowerCase();
+        (_focusFrom == null && _focusFromName == null) ||
+        c.from.id == _focusFrom ||
+        c.from.username.toLowerCase() == _focusFromName?.toLowerCase();
     for (final c in _comments) {
       if (byAuthor(c) && c.time.difference(at).abs() < const Duration(seconds: 2)) return c;
     }
@@ -231,7 +287,7 @@ class _PostPageState extends State<PostPage> {
   Future<void> _focusNotified() async {
     var target = _notified();
     for (var page = 0; target == null && page < 5 && _hasOlder && _comments.isNotEmpty; page++) {
-      if (_comments.first.time.isBefore(widget.focusAt!)) break;
+      if (_comments.first.time.isBefore(_focusAt!)) break;
       await _loadOlder();
       if (!mounted) return;
       target = _notified();
@@ -277,7 +333,7 @@ class _PostPageState extends State<PostPage> {
   Future<void> _send() async {
     final p = _post;
     final text = _reply.text.trim();
-    if (p == null || text.isEmpty || uploadsPending(context, text)) return;
+    if (p == null || text.isEmpty || _sending || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     try {
       await api.newComment(p, text);
@@ -357,6 +413,7 @@ class _PostPageState extends State<PostPage> {
               _comments.remove(c);
               p.comments = p.comments > 0 ? p.comments - 1 : 0;
             });
+            postChanges.changed(p);
           }
         } on Object catch (e) {
           if (mounted) showError(context, e);
@@ -369,8 +426,12 @@ class _PostPageState extends State<PostPage> {
   @override
   Widget build(BuildContext context) {
     final p = _post;
+    if (widget.inline) return _inline(p!);
     return Scaffold(
-      appBar: AppBar(title: Text(p == null ? 'Post' : '${p.to.handle}${p.isProject ? ':' : '.'}${p.pid}')),
+      appBar: AppBar(
+        title: ColumnTitle(p == null ? 'Post' : '${p.to.handle}${p.isProject ? ':' : '.'}${p.pid}'),
+        actions: columnActions(context),
+      ),
       body: p == null
           ? (_error != null
                 ? EmptyState(
@@ -395,36 +456,7 @@ class _PostPageState extends State<PostPage> {
                       padding: const EdgeInsets.only(bottom: 16),
                       children: [
                         PostCard(post: p, full: true, onChanged: () => setState(() {})),
-                        if (_hasOlder)
-                          Center(
-                            child: TextButton(
-                              onPressed: _loadingComments ? null : _loadOlder,
-                              child: const Text('Load older comments'),
-                            ),
-                          ),
-                        for (final c in _comments)
-                          _CommentTile(
-                            key: c.hcid == _focusHcid ? _focusKey : ValueKey(c.hcid),
-                            highlight: c.hcid == _focusHcid,
-                            comment: c,
-                            muted: _muted.contains(c.from.id),
-                            onVote: (v) => _voteComment(c, v),
-                            onMenu: (a) => _commentMenu(c, a),
-                          ),
-                        if (_loadingComments && _comments.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
-                        if (!_loadingComments && _comments.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              'No comments yet',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: context.nc.muted),
-                            ),
-                          ),
+                        ..._commentList(),
                       ],
                     ),
                   ),
@@ -434,6 +466,42 @@ class _PostPageState extends State<PostPage> {
             ),
     );
   }
+
+  /// The comments and the field to write one, below a post in a list.
+  Widget _inline(Post p) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [..._commentList(), const SizedBox(height: 6), if (p.canComment) _replyBar() else _closedBar()],
+  );
+
+  List<Widget> _commentList() => [
+    if (_hasOlder)
+      Center(
+        child: TextButton(onPressed: _loadingComments ? null : _loadOlder, child: const Text('Load older comments')),
+      ),
+    for (final c in _comments)
+      _CommentTile(
+        key: c.hcid == _focusHcid ? _focusKey : ValueKey(c.hcid),
+        highlight: c.hcid == _focusHcid,
+        comment: c,
+        muted: _muted.contains(c.from.id),
+        onVote: (v) => _voteComment(c, v),
+        onMenu: (a) => _commentMenu(c, a),
+      ),
+    if (_loadingComments && _comments.isEmpty)
+      const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      ),
+    if (!_loadingComments && _comments.isEmpty)
+      Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          'No comments yet',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: context.nc.muted),
+        ),
+      ),
+  ];
 
   Widget _closedBar() => SafeArea(
     top: false,
@@ -462,14 +530,17 @@ class _PostPageState extends State<PostPage> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _reply,
-                      focusNode: _replyFocus,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      contentInsertionConfiguration: mediaInsertion(context, _reply),
-                      decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                    child: SubmitShortcut(
+                      onSubmit: _send,
+                      child: TextField(
+                        controller: _reply,
+                        focusNode: _replyFocus,
+                        minLines: 1,
+                        maxLines: 6,
+                        textCapitalization: TextCapitalization.sentences,
+                        contentInsertionConfiguration: mediaInsertion(context, _reply),
+                        decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                      ),
                     ),
                   ),
                   MediaUploadButton(controller: _reply, compact: true),

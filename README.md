@@ -37,6 +37,10 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
   - Profile, contacts, account (name, birthday, time zone), privacy and languages.
   - Blacklist and whitelist.
   - Theme and notifications.
+- **Columns** on tablets and desktops, when the window is at least 840 wide and 480 high (logical pixels).
+  - A tapped post, profile, project or search opens in a column on the right of the home; its title is in italics, and the next one takes its place. A double tap on the title makes the column persistent. A post dragged there (with a finger, after a long press) gets a persistent column of its own.
+  - Persistent columns come back at the next start.
+  - Search, notifications and the user's section open in a temporary pane on the left; messages and settings cover the columns and leave them as they were.
 - **Bookmarks**, followed projects, log out.
 - **Badges** for unread notifications and messages.
 
@@ -205,6 +209,8 @@ On every `vX.Y.Z` tag the `linux` job of the release workflow builds the app on 
 tar xf nerdz-X.Y.Z-linux-x64.tar.gz && nerdz/install.sh
 ```
 
+The window has a title bar of its own, in the colours of the app; Settings → System title bar goes back to the one of the desktop (kept in `~/.config/eu.nerdz.app/window.ini`, read when the app starts: a bar offers to restart it).
+
 The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring that implements the Secret Service (GNOME Keyring, KWallet, KeePassXC), where it keeps the login. `tool/linux-package.sh` builds the same tarball locally; building needs `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev` (Debian/Ubuntu names).
 
 ## Code
@@ -214,9 +220,9 @@ The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring that implement
 | `lib/config.dart` | build-time configuration (`--dart-define`) |
 | `lib/api/` | OAuth2 + PKCE (`auth.dart`), the REST client with token refresh (`client.dart`), the Secret Service client for the login on Linux (`keyring.dart`), models |
 | `lib/bbcode/` | BBCode parser |
-| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), push (`push.dart` through FCM, `push_unifiedpush.dart` through UnifiedPush in the F-Droid build, `push_device.dart` what they share) |
+| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), the columns of the wide layout (`deck.dart`) and what each shows (`page_spec.dart`), push (`push.dart` through FCM, `push_unifiedpush.dart` through UnifiedPush in the F-Droid build, `push_device.dart` what they share) |
 | `lib/widgets/` | message renderer, post card, post list, BBCode editor, avatar |
-| `lib/ui/` | the pages |
+| `lib/ui/` | the pages; `shell.dart` picks the layout, `wide_shell.dart` is the one with the columns |
 | `dev/` | the local NERDZ stack |
 
 ## License

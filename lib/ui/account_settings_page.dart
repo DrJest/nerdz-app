@@ -9,6 +9,7 @@ import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/config.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
@@ -45,7 +46,7 @@ class AccountSettingsPage extends StatefulWidget {
   State<AccountSettingsPage> createState() => _AccountSettingsPageState();
 }
 
-class _AccountSettingsPageState extends State<AccountSettingsPage> {
+class _AccountSettingsPageState extends State<AccountSettingsPage> with DraftHolder {
   Settings? _original;
   Settings? _s;
   Object? _error;
@@ -54,6 +55,13 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   final _interest = TextEditingController();
 
   NerdzApi get api => context.read<NerdzApi>();
+
+  @override
+  Iterable<TextEditingController> get draftFields => [_interest];
+
+  /// The other fields start with the values of the settings.
+  @override
+  bool get hasDraft => super.hasDraft || (_s != null && _changes.isNotEmpty);
 
   @override
   void initState() {

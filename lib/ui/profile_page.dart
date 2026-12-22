@@ -3,10 +3,11 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
+import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/ui/media_page.dart';
-import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
@@ -114,7 +115,7 @@ class _ProfilePageState extends State<ProfilePage> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
-        title: Text(u?.info.username ?? ''),
+        title: ColumnTitle(u?.info.username ?? ''),
         actions: [
           if (u != null)
             PopupMenuButton<String>(
@@ -135,6 +136,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ],
               ],
             ),
+          ...columnActions(context),
         ],
       ),
       floatingActionButton: u == null || (u.info.closed && !_isMe)
@@ -222,14 +224,14 @@ class _ProfilePageState extends State<ProfilePage> {
                             _count(
                               '${rel.followers}',
                               'followers',
-                              () => push<void>(context, PeoplePage.user(u.info, 'followers')),
+                              () => open<void>(context, PageSpec.people(u.info, 'followers')),
                             ),
                             _count(
                               '${rel.followings}',
                               'following',
-                              () => push<void>(context, PeoplePage.user(u.info, 'following/users')),
+                              () => open<void>(context, PageSpec.people(u.info, 'following/users')),
                             ),
-                            _count('', 'friends', () => push<void>(context, PeoplePage.user(u.info, 'friends'))),
+                            _count('', 'friends', () => open<void>(context, PageSpec.people(u.info, 'friends'))),
                             _count('', 'media', () => push<void>(context, MediaPage(user: u.info, mine: _isMe))),
                           ],
                         ),

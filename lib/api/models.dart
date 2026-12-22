@@ -294,6 +294,22 @@ class Post {
   int vote;
   bool locked;
 
+  /// Takes what can change from [p], the same post loaded again.
+  void update(Post p) {
+    message = p.message;
+    closed = p.closed;
+    rate = p.rate;
+    revisions = p.revisions;
+    comments = p.comments;
+    bookmarkers = p.bookmarkers;
+    lurkers = p.lurkers;
+    canComment = p.canComment;
+    canBookmark = p.canBookmark;
+    canLurk = p.canLurk;
+    vote = p.vote;
+    locked = p.locked;
+  }
+
   bool get isProject => type == BoardType.project;
   bool get bookmarked => !canBookmark;
   bool get lurked => !canLurk;

@@ -8,6 +8,8 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/login_page.dart';
 import 'package:nerdz/ui/shell.dart';
+import 'package:nerdz/widgets/restart_bar.dart';
+import 'package:nerdz/widgets/title_bar.dart';
 import 'package:provider/provider.dart';
 
 Future<void> main(List<String> args) async {
@@ -41,9 +43,11 @@ class NerdzApp extends StatelessWidget {
       title: 'NERDZ',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
+      navigatorObservers: [rootRoutes],
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: app.themeMode,
+      builder: (_, child) => TitleBarTheme(child: RestartBar(child: child!)),
       home: switch (app.status) {
         SessionStatus.starting => const Scaffold(body: Center(child: CircularProgressIndicator())),
         SessionStatus.loggedOut => const LoginPage(),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
@@ -22,6 +23,15 @@ class _FeedPageState extends State<FeedPage> {
   FeedFilter _filter = FeedFilter.all;
   late final PostListController _list = widget.controller;
 
+  /// The post being written in the wide layout: kept when the window gets narrow.
+  final _draft = TextEditingController();
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
   Future<List<Post>> Function(Post?) _loader(NerdzApi api) =>
       (older) => switch (_filter) {
         FeedFilter.all => api.home(older: older),
@@ -31,13 +41,14 @@ class _FeedPageState extends State<FeedPage> {
       };
 
   Future<void> _write() async {
-    final post = await push<Post>(context, const ComposerPage.newPost());
+    final post = await push<Post>(context, ComposerPage.newPost(draft: _draft.text.trim().isEmpty ? null : _draft));
     if (post != null) _list.prepend(post);
   }
 
   @override
   Widget build(BuildContext context) {
     final api = context.read<NerdzApi>();
+    final wide = isWide(context);
     const labels = {
       FeedFilter.all: 'Everything',
       FeedFilter.following: 'Following',
@@ -73,15 +84,18 @@ class _FeedPageState extends State<FeedPage> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'feed-write',
-        tooltip: 'New post',
-        onPressed: _write,
-        child: const Icon(Icons.edit),
-      ),
+      floatingActionButton: wide
+          ? null
+          : FloatingActionButton(
+              heroTag: 'feed-write',
+              tooltip: 'New post',
+              onPressed: _write,
+              child: const Icon(Icons.edit),
+            ),
       body: PostList(
         key: ValueKey(_filter),
         controller: _list,
+        header: wide ? ComposerPage.inline(draft: _draft, onPosted: _list.prepend) : null,
         emptyMessage: _filter == FeedFilter.following ? 'Follow someone to see their posts here' : 'No posts',
         loader: olderLoader(_loader(api)),
       ),

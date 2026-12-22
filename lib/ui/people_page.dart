@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
@@ -9,12 +10,6 @@ import 'package:provider/provider.dart';
 /// A list of users or projects: followers, following, friends, members.
 class PeoplePage extends StatefulWidget {
   const new({super.key, required this.title, required this.load});
-
-  factory user(Info user, String what) =>
-      PeoplePage(title: '${user.username} · ${what.split('/').first}', load: (api) => api.userList(user.id, what));
-
-  factory project(Info project, String what) =>
-      PeoplePage(title: '${project.name} · $what', load: (api) => api.projectList(project.id, what));
 
   final String title;
   final Future<List<Info>> Function(NerdzApi api) load;
@@ -35,7 +30,7 @@ class _PeoplePageState extends State<PeoplePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: ColumnTitle(widget.title), actions: columnActions(context)),
       body: FutureBuilder<List<Info>>(
         future: _future,
         builder: (context, snap) {

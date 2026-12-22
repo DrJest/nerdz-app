@@ -1,0 +1,555 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
+import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/state/page_spec.dart';
+import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/conversation_page.dart';
+import 'package:nerdz/ui/post_page.dart';
+import 'package:nerdz/ui/profile_page.dart';
+import 'package:nerdz/ui/settings_page.dart';
+import 'package:nerdz/ui/shell.dart';
+import 'package:nerdz/widgets/post_card.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Map<String, dynamic> _info(int id, String username) => {
+  'id': id,
+  'name': username,
+  'username': username,
+  'website': '',
+  'image': '',
+  'closed': false,
+  'type': 'user',
+};
+
+const _names = {1: 'tester', 2: 'ada', 3: 'nessuno', 4: 'doch'};
+
+Post _post(int pid) => Post.fromJson({
+  'hpid': pid,
+  'pid': pid,
+  'message': 'text of post $pid',
+  'time': '2026-12-13T08:10:00Z',
+  'from': _info(pid % 3 + 2, _names[pid % 3 + 2]!),
+  'to': _info(pid % 3 + 2, _names[pid % 3 + 2]!),
+  'type': 'user',
+  'canComment': true,
+  'canBookmark': true,
+  'canLurk': true,
+  'comments': 1,
+});
+
+class _FakeApi extends NerdzApi {
+  final sent = <String>[];
+  final read = <String>[];
+  bool manyComments = false;
+
+  UserProfile _user(int id) => UserProfile.fromJson({'info': _info(id, _names[id]!), 'personal': <String, Object>{}});
+
+  @override
+  Future<UserProfile> me() async => _user(1);
+
+  @override
+  Future<UserProfile> user(Object id) async => _user(id is int ? id : 2);
+
+  @override
+  Future<Settings> settings() async => Settings.fromJson({
+    'boardLang': 'it',
+    'languages': ['en', 'it'],
+  });
+
+  @override
+  Future<List<Post>> home({Post? older, bool following = false, String? lang, int n = 20}) async =>
+      older == null ? [for (var i = 9; i > 0; i--) _post(i)] : [];
+
+  @override
+  Future<List<Post>> boardPosts(BoardType type, int id, {Post? older, int n = 20}) async =>
+      older == null ? [_post(20 + id)] : [];
+
+  @override
+  Future<List<(Post, DateTime)>> bookmarks({DateTime? before}) async => [];
+
+  @override
+  Future<Post> postOf(BoardType type, int boardId, int pid) async => _post(pid);
+
+  @override
+  Future<List<Info>> mutedUsers(Post p) async => [];
+
+  @override
+  Future<List<Comment>> comments(Post p, {int? older, int n = 20}) async => [
+    for (var i = 0; i < (manyComments ? 15 : 1); i++)
+      Comment.fromJson({
+        'hcid': p.pid * 100 + i,
+        'hpid': p.hpid,
+        'message': manyComments ? 'comment number $i' : 'comment on ${p.pid}',
+        'time': '2026-12-13T09:10:00Z',
+        'from': _info(1, 'tester'),
+        'to': _info(1, 'tester'),
+      }),
+  ];
+
+  @override
+  Future<Comment> newComment(Post p, String message) async {
+    sent.add('${p.pid}: $message');
+    return (await comments(p)).first;
+  }
+
+  @override
+  Future<void> votePost(Post p, int vote) async {}
+
+  @override
+  Future<Counts> counts() async => const Counts(2, 1);
+
+  @override
+  Future<Counts> markRead({Post? post}) => counts();
+
+  @override
+  Future<Counts> markNotificationRead(NotificationItem n) => counts();
+
+  @override
+  Future<List<NotificationItem>> notifications({DateTime? before, bool unreadOnly = false, int n = 30}) async => [
+    if (unreadOnly)
+      NotificationItem.fromJson({
+        'type': 'user_comment',
+        'from': _info(2, 'ada'),
+        'board': _info(3, 'nessuno'),
+        'pid': 4,
+        'hpid': 4,
+        'time': '2026-12-13T09:10:00Z',
+        'count': 1,
+      }),
+  ];
+
+  @override
+  Future<List<Conversation>> conversations() async => [
+    for (final id in [2, 3])
+      Conversation.fromJson({
+        'from': _info(id, _names[id]!),
+        'to': _info(1, 'tester'),
+        'lastMessage': 'last of ${_names[id]}',
+        'time': '2026-12-13T09:10:00Z',
+      }),
+  ];
+
+  @override
+  Future<List<Pm>> conversation(int other, {int? older, int n = 30}) async {
+    read.add(_names[other]!);
+    return [
+      for (final mine in [false, true])
+        Pm.fromJson({
+          'pmid': mine ? 2 : 1,
+          'from': mine ? _info(1, 'tester') : _info(other, _names[other]!),
+          'to': mine ? _info(other, _names[other]!) : _info(1, 'tester'),
+          'message': '${mine ? 'to' : 'from'} ${_names[other]}',
+          'time': '2026-12-13T09:10:00Z',
+        }),
+    ];
+  }
+
+  @override
+  Future<Pm> sendPm(int other, String message) async {
+    sent.add('pm $other: $message');
+    return (await conversation(other)).first;
+  }
+
+  @override
+  Future<List<UserProfile>> searchUsers(String q) async => [];
+
+  @override
+  Future<List<ProjectProfile>> searchProjects(String q) async => [];
+
+  @override
+  Future<List<Post>> searchPosts(String q, {Post? older}) async => [];
+
+  @override
+  Future<Trends> trends() async => Trends.fromJson({'popular': <Object>[], 'newest': <Object>[]});
+}
+
+/// Without the plugins and the websocket.
+class _FakeCenter extends NotificationCenter {
+  new(super.api);
+
+  @override
+  Future<void> start({required bool enabled}) => refresh();
+}
+
+const _wide = Size(1500, 900);
+const _narrow = Size(420, 900);
+
+void _resize(WidgetTester tester, Size size) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+}
+
+Future<_FakeApi> _start(WidgetTester tester, {Size size = _wide}) async {
+  _resize(tester, size);
+  final api = _FakeApi();
+  final app = AppState(api)
+    ..me = await api.me()
+    ..status = SessionStatus.loggedIn;
+  // when a test calls this twice the app starts again
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider<NerdzApi>.value(value: api),
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider<NotificationCenter>(create: (_) => _FakeCenter(api)),
+      ],
+      child: MaterialApp(
+        navigatorKey: navigatorKey,
+        navigatorObservers: [rootRoutes],
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(Brightness.dark),
+        home: const Shell(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return api;
+}
+
+Finder get _posts => find.byType(PostPage);
+Finder _column(int pid) => find.ancestor(of: find.text('comment on $pid'), matching: _posts);
+Finder _button(String tooltip, {Finder? of}) =>
+    of == null ? find.byTooltip(tooltip) : find.descendant(of: of, matching: find.byTooltip(tooltip));
+Finder _card(int pid) => find.ancestor(of: find.text('text of post $pid'), matching: find.byType(PostCard)).first;
+
+Future<void> _tap(WidgetTester tester, Finder f) async {
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _doubleTap(WidgetTester tester, Finder f) async {
+  await tester.tap(f);
+  await tester.pump(const Duration(milliseconds: 80));
+  await _tap(tester, f);
+}
+
+FontStyle? _titleStyle(WidgetTester tester, String title) =>
+    tester.renderObject<RenderParagraph>(find.text(title)).text.style?.fontStyle;
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    rootRoutes.routes.clear();
+  });
+
+  test('a spec survives being saved, and a broken one is skipped', () {
+    final people = PageSpec.people(Info.fromJson(_info(2, 'ada')), 'following/users');
+    for (final spec in [people, const PageSpec.post(BoardType.project, 'a:b', 7), const PageSpec.search('#c')]) {
+      expect(PageSpec.decode(spec.encode())!.encode(), spec.encode());
+    }
+    expect(PageSpec.decode('{"kind":"unknown"}'), isNull);
+    expect(PageSpec.decode('nonsense'), isNull);
+  });
+
+  testWidgets('the layout follows the size of the window', (tester) async {
+    await _start(tester, size: _narrow);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    _resize(tester, _wide);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationRail), findsOneWidget);
+    // a phone held sideways
+    _resize(tester, const Size(900, 400));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('a tap reuses the column, unless it is persistent', (tester) async {
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    expect(_column(9), findsOneWidget);
+    await _tap(tester, find.text('text of post 8'));
+    expect(_column(9), findsNothing);
+    expect(_column(8), findsOneWidget);
+
+    expect(_titleStyle(tester, 'doch.8'), FontStyle.italic);
+    await _doubleTap(tester, find.text('doch.8'));
+    expect(_titleStyle(tester, 'doch.8'), isNot(FontStyle.italic));
+    await _tap(tester, find.text('text of post 7'));
+    expect(_column(8), findsOneWidget);
+    expect(_column(7), findsOneWidget);
+    // already open: no copy
+    await _tap(tester, find.text('text of post 8').first);
+    expect(_posts, findsNWidgets(2));
+
+    await _tap(tester, _button('Close column', of: _column(7)));
+    expect(_posts, findsOneWidget);
+  });
+
+  testWidgets('a column where the user writes is not replaced, and asks before closing', (tester) async {
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    await tester.enterText(find.descendant(of: _column(9), matching: find.byType(TextField)), 'a draft');
+    await _tap(tester, find.text('text of post 8'));
+    expect(find.text('a draft'), findsOneWidget);
+    expect(_posts, findsNWidgets(2));
+    await _tap(tester, _button('Close column', of: _column(9)));
+    await _tap(tester, find.text('Cancel'));
+    expect(find.text('a draft'), findsOneWidget);
+  });
+
+  testWidgets('the persistent columns come back at the next start', (tester) async {
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    await _doubleTap(tester, find.text('ada.9'));
+    await _tap(tester, find.text('text of post 8'));
+    expect(_posts, findsNWidgets(2));
+
+    rootRoutes.routes.clear();
+    await _start(tester);
+    expect(_column(9), findsOneWidget);
+    expect(_posts, findsOneWidget);
+    await _tap(tester, _button('Close column'));
+    rootRoutes.routes.clear();
+    await _start(tester);
+    expect(_posts, findsNothing);
+  });
+
+  testWidgets('a post dragged to the right becomes a column', (tester) async {
+    await _start(tester);
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('text of post 9')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Drop here for a new column'), findsOneWidget);
+    await drag.moveTo(const Offset(1300, 400));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Drop here for a new column'), findsNothing);
+    expect(_column(9), findsOneWidget);
+    // a tap does not replace it
+    await _tap(tester, find.text('text of post 8'));
+    expect(_posts, findsNWidgets(2));
+
+    // dropped nowhere, nothing opens
+    final cancelled = await tester.startGesture(
+      tester.getCenter(find.text('text of post 7')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await cancelled.moveBy(const Offset(0, 60));
+    await tester.pumpAndSettle();
+    await cancelled.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Drop here for a new column'), findsNothing);
+    expect(_posts, findsNWidgets(2));
+  });
+
+  testWidgets('the comments open below the post, in the home', (tester) async {
+    final api = await _start(tester);
+    await _tap(tester, find.descendant(of: _card(9), matching: find.byIcon(Icons.chat_bubble_outline)));
+    expect(find.descendant(of: _card(9), matching: find.text('comment on 9')), findsOneWidget);
+    await tester.enterText(find.descendant(of: _card(9), matching: find.byType(TextField)), 'hello');
+    await _tap(tester, _button('Send', of: _card(9)));
+    expect(api.sent, ['9: hello']);
+    await _tap(tester, find.descendant(of: _card(9), matching: find.byIcon(Icons.chat_bubble)));
+    expect(find.text('comment on 9'), findsNothing);
+  });
+
+  testWidgets('a vote in a column shows in the home too', (tester) async {
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    await _tap(tester, _button('Upvote', of: _column(9)));
+    expect(find.descendant(of: _card(9), matching: find.text('1')), findsNWidgets(2)); // votes, comments
+  });
+
+  testWidgets('a notification opens its post on the right, and the pane stays until closed', (tester) async {
+    await _start(tester);
+    await _tap(tester, _button('Notifications'));
+    await _tap(tester, find.text('ada commented on nessuno.4'));
+    expect(_column(4), findsOneWidget);
+    expect(find.text('ada commented on nessuno.4'), findsOneWidget);
+    await _tap(tester, _button('Close').first);
+    expect(find.text('ada commented on nessuno.4'), findsNothing);
+    expect(_column(4), findsOneWidget);
+  });
+
+  testWidgets('what is in the Me pane opens as columns', (tester) async {
+    await _start(tester);
+    await _tap(tester, _button('Me'));
+    await _tap(tester, find.text('Bookmarks'));
+    expect(find.text('No bookmarks yet'), findsOneWidget);
+    await _tap(tester, find.text('View your profile'));
+    expect(find.byType(ProfilePage), findsOneWidget);
+    expect(find.text('No bookmarks yet'), findsNothing);
+    // a page opened from the column stays in it: back returns
+    await _tap(tester, find.text('text of post 21'));
+    expect(_column(21), findsOneWidget);
+    await _tap(tester, find.byType(BackButton));
+    expect(find.byType(ProfilePage), findsOneWidget);
+    expect(_posts, findsNothing);
+  });
+
+  testWidgets('the settings and the messages cover the columns, and leave them as they were', (tester) async {
+    final api = await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    await tester.enterText(find.descendant(of: _column(9), matching: find.byType(TextField)), 'a draft');
+    await _tap(tester, _button('Settings'));
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(find.text('a draft'), findsNothing);
+
+    await _tap(tester, _button('Messages'));
+    expect(find.text('Choose a conversation'), findsOneWidget);
+    expect(api.read, isEmpty);
+    await _tap(tester, find.text('last of ada'));
+    expect(find.text('from ada'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'to finish');
+    await _tap(tester, find.text('last of nessuno'));
+    expect(find.text('to finish'), findsNothing);
+    await _tap(tester, find.text('last of ada'));
+    expect(find.text('to finish'), findsOneWidget);
+
+    await _tap(tester, _button('Home'));
+    expect(find.byType(ConversationPage), findsNothing);
+    expect(find.text('a draft'), findsOneWidget);
+  });
+
+  testWidgets('hidden pages do not count as on screen', (tester) async {
+    await _start(tester);
+    final center = tester.element(find.byType(Shell)).read<NotificationCenter>();
+    await _tap(tester, find.text('text of post 9'));
+    expect(center.openPosts.values, ['ada.9']);
+    await _tap(tester, _button('Messages'));
+    expect(center.openPosts, isEmpty);
+    await _tap(tester, find.text('last of ada'));
+    expect(center.openConversation, 'ada');
+    await _tap(tester, _button('Home'));
+    expect(center.openConversation, isNull);
+    expect(center.openPosts.values, ['ada.9']);
+  });
+
+  testWidgets('what is open and written moves between the layouts', (tester) async {
+    await _start(tester, size: _narrow);
+    await _tap(tester, find.text('text of post 9'));
+    await tester.enterText(find.byType(TextField), 'a draft');
+    _resize(tester, _wide);
+    await tester.pumpAndSettle();
+    expect(rootRoutes.pages, hasLength(1));
+    expect(_column(9), findsOneWidget);
+    expect(find.text('a draft'), findsOneWidget);
+    expect(find.text('text of post 8'), findsOneWidget);
+
+    _resize(tester, _narrow);
+    await tester.pumpAndSettle();
+    expect(rootRoutes.pages, hasLength(2));
+    expect(find.text('a draft'), findsOneWidget);
+    await _tap(tester, find.byType(BackButton));
+    expect(find.byType(NavigationBar), findsOneWidget);
+
+    await _tap(tester, find.byIcon(Icons.mail_outline));
+    await _tap(tester, find.text('last of ada'));
+    await tester.enterText(find.byType(TextField), 'a message');
+    _resize(tester, _wide);
+    await tester.pumpAndSettle();
+    expect(find.text('a message'), findsOneWidget);
+    expect(find.text('last of nessuno'), findsOneWidget);
+
+    // back to the narrow layout, with the messages of both alive
+    _resize(tester, _narrow);
+    await tester.pumpAndSettle();
+    expect(find.text('a message'), findsOneWidget);
+    await _tap(tester, find.byType(BackButton));
+    await _tap(tester, find.text('last of nessuno'));
+    expect(find.text('from nessuno'), findsOneWidget);
+  });
+
+  testWidgets('back closes what is open over the home', (tester) async {
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    await _tap(tester, _button('Notifications'));
+    await _tap(tester, _button('Settings'));
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    await back();
+    expect(find.byType(SettingsPage), findsNothing);
+    final deck = tester.element(_column(9)).read<Deck>();
+    expect(deck.pane, DeckPane.notifications);
+    await back();
+    expect(deck.pane, isNull);
+    await back();
+    expect(_posts, findsNothing);
+  });
+
+  testWidgets('a persistent search comes back with its last text', (tester) async {
+    await _start(tester);
+    openHashtag(tester.element(_card(9)), 'c');
+    await tester.pumpAndSettle();
+    final field = find.widgetWithText(TextField, '#c');
+    await tester.enterText(field, '#dart');
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    await _doubleTap(tester, find.text('Search').last);
+    rootRoutes.routes.clear();
+    await _start(tester);
+    expect(find.widgetWithText(TextField, '#dart'), findsOneWidget);
+  });
+
+  for (final platform in TargetPlatform.values) {
+    testWidgets('ctrl+enter sends a comment and a message', (tester) async {
+      final api = await _start(tester);
+      Future<void> ctrlEnter() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await _tap(tester, find.text('text of post 9'));
+      await tester.enterText(find.descendant(of: _column(9), matching: find.byType(TextField)), 'in the column');
+      await ctrlEnter();
+      await _tap(tester, find.descendant(of: _card(8), matching: find.byIcon(Icons.chat_bubble_outline)));
+      await tester.enterText(find.descendant(of: _card(8), matching: find.byType(TextField)), 'in the home');
+      await ctrlEnter();
+      await _tap(tester, _button('Messages'));
+      await _tap(tester, find.text('last of ada'));
+      await tester.enterText(find.byType(TextField).last, 'a message');
+      await ctrlEnter();
+      expect(api.sent, ['9: in the column', '8: in the home', 'pm 2: a message']);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('a reply of many lines pushes the thread up', (tester) async {
+    final api = await _start(tester, size: const Size(1500, 500));
+    api.manyComments = true;
+    await _tap(tester, find.text('text of post 9'));
+    final list = find.descendant(of: _posts, matching: find.byType(Scrollable)).first;
+    await tester.drag(list, const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    final field = find.descendant(of: _posts, matching: find.byType(TextField));
+    double gap() => tester.getBottomLeft(list).dy - tester.getBottomLeft(find.text('comment number 14')).dy;
+    final before = gap();
+    final top = tester.getTopLeft(field).dy;
+    await tester.enterText(field, 'one\ntwo\nthree\nfour\nfive');
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(field).dy, lessThan(top - 50));
+    expect(gap(), moreOrLessEquals(before, epsilon: 1));
+    await tester.enterText(field, '');
+    await tester.pumpAndSettle();
+    expect(gap(), moreOrLessEquals(before, epsilon: 1));
+
+    // from the middle of the thread too
+    await tester.drag(list, const Offset(0, 300));
+    await tester.pumpAndSettle();
+    final position = tester.state<ScrollableState>(list).position;
+    final bottom = position.pixels + position.viewportDimension;
+    await tester.enterText(field, 'one\ntwo\nthree\nfour\nfive');
+    await tester.pumpAndSettle();
+    expect(position.pixels + position.viewportDimension, moreOrLessEquals(bottom, epsilon: 1));
+  });
+}

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
 
@@ -26,7 +27,7 @@ class _BookmarksPageState extends State<BookmarksPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Bookmarks')),
+      appBar: AppBar(title: const ColumnTitle('Bookmarks'), actions: columnActions(context)),
       body: PostList(loader: _load, emptyMessage: 'No bookmarks yet', emptyIcon: Icons.bookmark_border),
     );
   }

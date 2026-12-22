@@ -7,9 +7,111 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkCssProvider* titlebar_css;
+  FlMethodChannel* window_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+// The preferences of the window: they are needed before Flutter starts.
+static gchar* window_settings_path() {
+  return g_build_filename(g_get_user_config_dir(), APPLICATION_ID,
+                          "window.ini", nullptr);
+}
+
+// The user wants the title bar of the desktop, not the one of the app.
+static gboolean uses_system_titlebar() {
+  g_autofree gchar* path = window_settings_path();
+  g_autoptr(GKeyFile) settings = g_key_file_new();
+  // without the file, or the key: false
+  return g_key_file_load_from_file(settings, path, G_KEY_FILE_NONE, nullptr) &&
+         g_key_file_get_boolean(settings, "window", "system-titlebar", nullptr);
+}
+
+static gboolean save_system_titlebar(gboolean system, GError** error) {
+  g_autofree gchar* path = window_settings_path();
+  g_autofree gchar* folder = g_path_get_dirname(path);
+  // a failure shows when the file is written
+  g_mkdir_with_parents(folder, 0700);
+  g_autoptr(GKeyFile) settings = g_key_file_new();
+  g_key_file_set_boolean(settings, "window", "system-titlebar", system);
+  return g_key_file_save_to_file(settings, path, error);
+}
+
+// Starts another instance of the app, with the same arguments.
+static gboolean start_again(MyApplication* self, GError** error) {
+  g_autofree gchar* binary = g_file_read_link("/proc/self/exe", error);
+  if (binary == nullptr) return FALSE;
+  g_autoptr(GStrvBuilder) argv = g_strv_builder_new();
+  g_strv_builder_add(argv, binary);
+  g_strv_builder_addv(
+      argv, const_cast<const char**>(self->dart_entrypoint_arguments));
+  g_auto(GStrv) args = g_strv_builder_end(argv);
+  return g_spawn_async(nullptr, args, nullptr, G_SPAWN_DEFAULT, nullptr,
+                       nullptr, nullptr, error);
+}
+
+// Gives the title bar the colours of the app bars (lib/theme.dart).
+static void set_titlebar_dark(MyApplication* self, gboolean dark) {
+  // the theme's own buttons and icons follow
+  g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme",
+               dark, nullptr);
+  const char* background = dark ? "#171a20" : "#ffffff";
+  const char* text = dark ? "#e7e9ee" : "#16181d";
+  const char* border = dark ? "#2a2f38" : "#e3e6eb";
+  g_autofree gchar* css = g_strdup_printf(
+      "#nerdz-titlebar { background: %s; color: %s; min-height: 36px;"
+      " padding: 0 6px; border-width: 0 0 1px 0; border-style: solid;"
+      " border-color: %s; box-shadow: none; }"
+      "#nerdz-titlebar .title { color: %s; }",
+      background, text, border, text);
+  g_autoptr(GError) error = nullptr;
+  if (!gtk_css_provider_load_from_data(self->titlebar_css, css, -1, &error)) {
+    g_warning("Failed to style the title bar: %s", error->message);
+  }
+}
+
+// Handles the calls of lib/widgets/title_bar.dart.
+static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
+                           gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  FlValue* args = fl_method_call_get_args(call);
+  const gchar* name = fl_method_call_get_name(call);
+  const gboolean has_bool = fl_value_get_type(args) == FL_VALUE_TYPE_BOOL;
+  g_autoptr(FlMethodResponse) response = nullptr;
+  gboolean quit = FALSE;
+  if (g_strcmp0(name, "setDark") == 0 && has_bool) {
+    set_titlebar_dark(self, fl_value_get_bool(args));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(name, "getSystemTitleBar") == 0) {
+    g_autoptr(FlValue) result = fl_value_new_bool(uses_system_titlebar());
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (g_strcmp0(name, "setSystemTitleBar") == 0 && has_bool) {
+    g_autoptr(GError) save_error = nullptr;
+    if (save_system_titlebar(fl_value_get_bool(args), &save_error)) {
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "save", save_error->message, nullptr));
+    }
+  } else if (g_strcmp0(name, "restart") == 0) {
+    g_autoptr(GError) start_error = nullptr;
+    quit = start_again(self, &start_error);
+    if (quit) {
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "restart", start_error->message, nullptr));
+    }
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(call, response, &error)) {
+    g_warning("Failed to respond: %s", error->message);
+  }
+  if (quit) g_application_quit(G_APPLICATION(self));
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -22,16 +124,27 @@ static void my_application_activate(GApplication* application) {
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
-  gtk_window_set_default_size(window, 420, 880);
+  gtk_window_set_default_size(window, 1280, 860);
 
-  // If you want to use a header bar, uncomment the following lines.
-  // Header bars are commonly used in GNOME based desktop environments and
-  // allow additional widgets to be added to the title bar.
-  // See https://docs.gtk.org/gtk3/class.HeaderBar.html
-  // GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-  // gtk_widget_show(GTK_WIDGET(header_bar));
-  // gtk_header_bar_set_show_close_button(header_bar, TRUE);
-  // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+  // Client side decorations, unless the user chose the ones of the desktop: the
+  // title bar is ours, in the colours of the app. GTK gives it the buttons in
+  // the order the desktop is set to. It can't change once the window is
+  // realized, so the choice applies from the next start.
+  if (!uses_system_titlebar()) {
+    GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
+    gtk_widget_set_name(GTK_WIDGET(header_bar), "nerdz-titlebar");
+    gtk_header_bar_set_title(header_bar, "NERDZ");
+    gtk_header_bar_set_has_subtitle(header_bar, FALSE);
+    gtk_header_bar_set_show_close_button(header_bar, TRUE);
+    gtk_widget_show(GTK_WIDGET(header_bar));
+    gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+  }
+  self->titlebar_css = gtk_css_provider_new();
+  gtk_style_context_add_provider_for_screen(
+      gtk_widget_get_screen(GTK_WIDGET(window)),
+      GTK_STYLE_PROVIDER(self->titlebar_css),
+      GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  set_titlebar_dark(self, TRUE);
 
   gtk_window_set_title(window, "NERDZ");
 
@@ -55,6 +168,13 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "eu.nerdz.app/window", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel,
+                                            window_call_cb, self, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -102,6 +222,8 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->titlebar_css);
+  g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

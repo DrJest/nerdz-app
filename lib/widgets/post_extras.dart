@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
@@ -100,7 +101,7 @@ class _RevisionsPageState extends State<RevisionsPage> {
   Widget build(BuildContext context) {
     final muted = TextStyle(color: context.nc.muted, fontSize: 12.5);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: ColumnTitle(widget.title)),
       body: FutureBuilder<List<Revision>>(
         future: _revisions,
         builder: (context, snap) {

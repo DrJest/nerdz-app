@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
@@ -12,19 +14,26 @@ import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 
 /// The private conversation with another user.
 class ConversationPage extends StatefulWidget {
-  const new({super.key, required this.other});
+  const new({super.key, required this.other, this.onChanged, this.onDeleted});
   final Info other;
+
+  /// A message was sent or deleted.
+  final VoidCallback? onChanged;
+
+  /// The conversation was deleted. By default the page goes back.
+  final VoidCallback? onDeleted;
 
   @override
   State<ConversationPage> createState() => _ConversationPageState();
 }
 
-class _ConversationPageState extends State<ConversationPage> {
+class _ConversationPageState extends State<ConversationPage> with OnScreen, DraftHolder {
   /// Newest first: the list is reversed.
   final _pms = <Pm>[];
   bool _loading = true;
@@ -35,17 +44,33 @@ class _ConversationPageState extends State<ConversationPage> {
   StreamSubscription<LiveEvent>? _live;
   late final NotificationCenter _center;
 
+  /// Messages came while the conversation was hidden: loading them reads them.
+  bool _stale = false;
+
   NerdzApi get api => context.read<NerdzApi>();
+
+  @override
+  Iterable<TextEditingController> get draftFields => [_text];
 
   @override
   void initState() {
     super.initState();
     _center = context.read<NotificationCenter>();
-    _center.openConversation = widget.other.username;
     _live = _center.events
         .where((e) => e.type == 'pm' && e.username.toLowerCase() == widget.other.username.toLowerCase())
-        .listen((_) => _loadNewest());
+        .listen((_) => onScreen ? _loadNewest() : _stale = true);
     _loadNewest();
+  }
+
+  @override
+  void onScreenChanged() {
+    if (onScreen) {
+      _center.openConversation = widget.other.username;
+      if (_stale) _loadNewest();
+      _stale = false;
+    } else if (_center.openConversation == widget.other.username) {
+      _center.openConversation = null;
+    }
   }
 
   @override
@@ -96,13 +121,14 @@ class _ConversationPageState extends State<ConversationPage> {
 
   Future<void> _send() async {
     final text = _text.text.trim();
-    if (text.isEmpty || uploadsPending(context, text)) return;
+    if (text.isEmpty || _sending || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     try {
       await api.sendPm(widget.other.id, text);
       if (!mounted) return;
       _text.clear();
       await _loadNewest();
+      widget.onChanged?.call();
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -114,7 +140,8 @@ class _ConversationPageState extends State<ConversationPage> {
     if (!await confirm(context, 'Delete the conversation with ${widget.other.username}?')) return;
     try {
       await api.deleteConversation(widget.other.id);
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      widget.onDeleted == null ? Navigator.of(context).pop() : widget.onDeleted!();
     } on Object catch (e) {
       if (mounted) showError(context, e);
     }
@@ -125,6 +152,7 @@ class _ConversationPageState extends State<ConversationPage> {
     try {
       await api.deletePm(widget.other.id, pm.pmid);
       if (mounted) setState(() => _pms.remove(pm));
+      widget.onChanged?.call();
     } on Object catch (e) {
       if (mounted) showError(context, e);
     }
@@ -167,7 +195,7 @@ class _ConversationPageState extends State<ConversationPage> {
     final me = context.watch<AppState>().myId;
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 0,
+        titleSpacing: Navigator.of(context).canPop() ? 0 : null,
         title: InkWell(
           onTap: () => openUser(context, widget.other.id),
           child: Row(
@@ -204,6 +232,10 @@ class _ConversationPageState extends State<ConversationPage> {
           ? EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _loadNewest)
           : EmptyState(icon: Icons.waving_hand_outlined, message: 'Say hi to ${widget.other.username}!');
     }
+    return LayoutBuilder(builder: (_, box) => _list(me, box.maxWidth));
+  }
+
+  Widget _list(int me, double width) {
     return ListView.builder(
       reverse: true,
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -220,7 +252,12 @@ class _ConversationPageState extends State<ConversationPage> {
         return Column(
           children: [
             if (newDay) _DayLabel(pm.time),
-            _Bubble(pm: pm, mine: mine, onLongPress: mine ? () => _deletePm(pm) : () => _otherPmActions(pm)),
+            _Bubble(
+              pm: pm,
+              mine: mine,
+              maxWidth: width,
+              onLongPress: mine ? () => _deletePm(pm) : () => _otherPmActions(pm),
+            ),
           ],
         );
       },
@@ -248,13 +285,16 @@ class _ConversationPageState extends State<ConversationPage> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _text,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      contentInsertionConfiguration: mediaInsertion(context, _text),
-                      decoration: const InputDecoration(hintText: 'Message', isDense: true),
+                    child: SubmitShortcut(
+                      onSubmit: _send,
+                      child: TextField(
+                        controller: _text,
+                        minLines: 1,
+                        maxLines: 6,
+                        textCapitalization: TextCapitalization.sentences,
+                        contentInsertionConfiguration: mediaInsertion(context, _text),
+                        decoration: const InputDecoration(hintText: 'Message', isDense: true),
+                      ),
                     ),
                   ),
                   MediaUploadButton(controller: _text, compact: true),
@@ -287,7 +327,10 @@ class _DayLabel extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const new({required this.pm, required this.mine, required this.onLongPress});
+  const new({required this.pm, required this.mine, required this.maxWidth, required this.onLongPress});
+
+  /// The width of the conversation.
+  final double maxWidth;
   final Pm pm;
   final bool mine;
   final VoidCallback onLongPress;
@@ -301,7 +344,7 @@ class _Bubble extends StatelessWidget {
       child: GestureDetector(
         onLongPress: onLongPress,
         child: Container(
-          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
+          constraints: BoxConstraints(maxWidth: min(maxWidth * .8, 640)),
           margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           decoration: BoxDecoration(

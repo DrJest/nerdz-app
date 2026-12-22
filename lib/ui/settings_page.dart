@@ -6,6 +6,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/state/release.dart';
 import 'package:nerdz/ui/account_settings_page.dart';
 import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/title_bar.dart';
 import 'package:nerdz/widgets/whats_new.dart';
 import 'package:provider/provider.dart';
 
@@ -32,6 +33,7 @@ class SettingsPage extends StatelessWidget {
               ],
             ),
           ),
+          if (hasTitleBar) const SystemTitleBarTile(),
           const Divider(),
           const _Header('Notifications'),
           SwitchListTile(

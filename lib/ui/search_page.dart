@@ -5,6 +5,8 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
+import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/ui/directory_page.dart';
 import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/util.dart';
@@ -47,43 +49,65 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
 
   void _changed(String v) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 400), () => setState(() => _query = v.trim()));
+    _debounce = Timer(const Duration(milliseconds: 400), () => _search(v.trim()));
+  }
+
+  void _search(String query) {
+    setState(() => _query = query);
+    // a persistent column opens again with the last search
+    final scope = ColumnScope.read(context);
+    if (scope?.column case final column?) scope!.deck.respec(column, PageSpec.search(query));
   }
 
   @override
   Widget build(BuildContext context) {
+    final inColumn = columnOf(context) != null;
+    final field = TextField(
+      controller: _q,
+      autofocus: widget.initialQuery.isEmpty && !widget.embedded,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Search users, projects, posts, #tags',
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: _q.text.isEmpty
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.clear),
+                onPressed: () {
+                  _q.clear();
+                  setState(() => _query = '');
+                },
+              ),
+        isDense: true,
+      ),
+      onChanged: _changed,
+      onSubmitted: (v) => _search(v.trim()),
+    );
+    final tabs = TabBar(
+      controller: _tabs,
+      tabs: const [
+        Tab(text: 'Users'),
+        Tab(text: 'Projects'),
+        Tab(text: 'Posts'),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(
+        actions: columnActions(context),
         automaticallyImplyLeading: !widget.embedded,
-        title: TextField(
-          controller: _q,
-          autofocus: widget.initialQuery.isEmpty && !widget.embedded,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: 'Search users, projects, posts, #tags',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: _q.text.isEmpty
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
-                      _q.clear();
-                      setState(() => _query = '');
-                    },
-                  ),
-            isDense: true,
-          ),
-          onChanged: _changed,
-          onSubmitted: (v) => setState(() => _query = v.trim()),
-        ),
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: 'Users'),
-            Tab(text: 'Projects'),
-            Tab(text: 'Posts'),
-          ],
-        ),
+        // a column has a title like the others, to tell if it stays
+        title: inColumn ? const ColumnTitle('Search') : field,
+        bottom: inColumn
+            ? PreferredSize(
+                preferredSize: Size.fromHeight(tabs.preferredSize.height + 56),
+                child: Column(
+                  children: [
+                    Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: field),
+                    tabs,
+                  ],
+                ),
+              )
+            : tabs,
       ),
       body: _query.isEmpty
           ? Discover(
@@ -91,9 +115,9 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
                 _debounce?.cancel();
                 _q.text = '#$tag';
                 _tabs.index = 2;
-                setState(() => _query = '#$tag');
+                _search('#$tag');
               },
-              onBrowse: (projects) => push<void>(context, projects ? DirectoryPage.projects() : DirectoryPage.users()),
+              onBrowse: (projects) => open<void>(context, PageSpec(projects ? PageKind.projects : PageKind.users)),
             )
           : TabBarView(
               controller: _tabs,

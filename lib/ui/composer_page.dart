@@ -3,6 +3,7 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/bbcode_editor.dart';
 import 'package:nerdz/widgets/media_upload.dart';
@@ -12,8 +13,18 @@ enum _Mode { newPost, editPost, editComment }
 
 /// Writes a new post (on a profile or in a project) or edits a post or a comment.
 class ComposerPage extends StatefulWidget {
-  const new newPost({super.key, this.boardType = BoardType.user, this.board, this.canWriteNews = false})
+  const new newPost({super.key, this.boardType = BoardType.user, this.board, this.canWriteNews = false, this.draft})
     : _mode = _Mode.newPost,
+      onPosted = null,
+      post = null,
+      comment = null;
+
+  /// A card to write on the user's own profile without leaving the page it is in.
+  const new inline({super.key, required TextEditingController this.draft, required void Function(Post) this.onPosted})
+    : _mode = _Mode.newPost,
+      boardType = BoardType.user,
+      board = null,
+      canWriteNews = false,
       post = null,
       comment = null;
 
@@ -22,12 +33,16 @@ class ComposerPage extends StatefulWidget {
       boardType = post.type,
       board = post.to,
       comment = null,
+      draft = null,
+      onPosted = null,
       canWriteNews = false;
 
   new editComment(Post this.post, Comment this.comment, {super.key})
     : _mode = _Mode.editComment,
       boardType = post.type,
       board = post.to,
+      draft = null,
+      onPosted = null,
       canWriteNews = false;
 
   final _Mode _mode;
@@ -42,11 +57,17 @@ class ComposerPage extends StatefulWidget {
   /// can be news only on the user's own.
   final bool canWriteNews;
 
+  /// Where the text is, when it outlives the page.
+  final TextEditingController? draft;
+
+  /// Set when [ComposerPage.inline].
+  final void Function(Post)? onPosted;
+
   @override
   State<ComposerPage> createState() => _ComposerPageState();
 }
 
-class _ComposerPageState extends State<ComposerPage> {
+class _ComposerPageState extends State<ComposerPage> with AutomaticKeepAliveClientMixin, DraftHolder {
   late final TextEditingController _text;
   bool _sending = false;
 
@@ -54,6 +75,15 @@ class _ComposerPageState extends State<ComposerPage> {
   List<String> _languages = const [];
   String? _lang;
   bool _news = false;
+
+  bool get _inline => widget.onPosted != null;
+
+  /// The language and the draft survive the scroll of the list the card is in.
+  @override
+  bool get wantKeepAlive => _inline;
+
+  @override
+  Iterable<TextEditingController> get draftFields => [_text];
 
   bool get _newsAllowed {
     if (widget._mode != _Mode.newPost) return false;
@@ -70,7 +100,7 @@ class _ComposerPageState extends State<ComposerPage> {
       _Mode.editComment => editableText(widget.comment!.message),
       _Mode.newPost => '',
     };
-    _text = TextEditingController(text: initial);
+    _text = widget.draft ?? TextEditingController(text: initial);
     if (widget._mode == _Mode.newPost) _loadLanguages();
   }
 
@@ -90,7 +120,7 @@ class _ComposerPageState extends State<ComposerPage> {
 
   @override
   void dispose() {
-    _text.dispose();
+    if (widget.draft == null) _text.dispose();
     super.dispose();
   }
 
@@ -124,7 +154,13 @@ class _ComposerPageState extends State<ComposerPage> {
         case _Mode.editComment:
           result = await api.editComment(widget.post!, widget.comment!, text);
       }
-      if (mounted) Navigator.of(context).pop(result);
+      widget.draft?.clear();
+      if (!mounted) return;
+      if (_inline) {
+        widget.onPosted!(result as Post);
+      } else {
+        Navigator.of(context).pop(result);
+      }
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -134,20 +170,12 @@ class _ComposerPageState extends State<ComposerPage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    if (_inline) return _card();
     return Scaffold(
       appBar: AppBar(
-        title: Text(_title),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilledButton(
-              onPressed: _sending ? null : _send,
-              child: _sending
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(widget._mode == _Mode.newPost ? 'Post' : 'Save'),
-            ),
-          ),
-        ],
+        title: ColumnTitle(_title),
+        actions: [Padding(padding: const EdgeInsets.only(right: 8), child: _sendButton())],
       ),
       body: SafeArea(
         child: ListView(
@@ -155,30 +183,7 @@ class _ComposerPageState extends State<ComposerPage> {
           children: [
             BBCodeEditor(controller: _text, autofocus: true, minLines: 8),
             if (widget._mode == _Mode.newPost && (_languages.length > 1 || _newsAllowed))
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (_languages.length > 1)
-                      DropdownButton<String>(
-                        value: _lang,
-                        hint: const Text('Language'),
-                        items: [for (final l in _languages) DropdownMenuItem(value: l, child: Text(languageName(l)))],
-                        onChanged: (l) => setState(() => _lang = l),
-                      ),
-                    if (_newsAllowed)
-                      FilterChip(
-                        label: const Text('News'),
-                        tooltip: 'Show this post as news',
-                        selected: _news,
-                        onSelected: (v) => setState(() => _news = v),
-                      ),
-                  ],
-                ),
-              ),
+              Padding(padding: const EdgeInsets.only(top: 8), child: _options()),
             const SizedBox(height: 8),
             Text(
               MessageFormat.markdown
@@ -193,4 +198,54 @@ class _ComposerPageState extends State<ComposerPage> {
       ),
     );
   }
+
+  Widget _sendButton() => FilledButton(
+    onPressed: _sending ? null : _send,
+    child: _sending
+        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+        : Text(widget._mode == _Mode.newPost ? 'Post' : 'Save'),
+  );
+
+  /// The language of a new post, and if it is news.
+  Widget _options() => Wrap(
+    spacing: 12,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      if (_languages.length > 1)
+        DropdownButton<String>(
+          value: _lang,
+          hint: const Text('Language'),
+          items: [for (final l in _languages) DropdownMenuItem(value: l, child: Text(languageName(l)))],
+          onChanged: (l) => setState(() => _lang = l),
+        ),
+      if (_newsAllowed)
+        FilterChip(
+          label: const Text('News'),
+          tooltip: 'Show this post as news',
+          selected: _news,
+          onSelected: (v) => setState(() => _news = v),
+        ),
+    ],
+  );
+
+  Widget _card() => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BBCodeEditor(controller: _text, minLines: 2),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _options()),
+              const SizedBox(width: 8),
+              _sendButton(),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 }

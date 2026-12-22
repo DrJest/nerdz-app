@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/page_spec.dart';
 
 void main() {
   testWidgets('a page is not opened on top of itself: back leads to the page before', (tester) async {

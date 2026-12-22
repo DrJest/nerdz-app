@@ -6,15 +6,33 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
+import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/post_drag.dart';
 import 'package:nerdz/widgets/post_extras.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+
+/// Tells the cards that show the same post (the wide layout can have it in the home and in a
+/// column) that it changed.
+class PostChanges extends ChangeNotifier {
+  Post? _post;
+  bool _deleted = false;
+
+  void changed(Post p, {bool deleted = false}) {
+    _post = p;
+    _deleted = deleted;
+    notifyListeners();
+  }
+}
+
+final postChanges = PostChanges();
 
 /// A post in a list (collapsed) or on its page (full).
 class PostCard extends StatefulWidget {
@@ -29,9 +47,48 @@ class PostCard extends StatefulWidget {
   State<PostCard> createState() => _PostCardState();
 }
 
-class _PostCardState extends State<PostCard> {
+class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin {
   Post get post => widget.post;
   NerdzApi get api => context.read<NerdzApi>();
+
+  /// The comments are shown below the post (wide layout).
+  bool _expanded = false;
+
+  /// What is being written in the comments survives the scroll.
+  @override
+  bool get wantKeepAlive => _expanded;
+
+  @override
+  void initState() {
+    super.initState();
+    postChanges.addListener(_onChange);
+  }
+
+  @override
+  void dispose() {
+    postChanges.removeListener(_onChange);
+    super.dispose();
+  }
+
+  void _onChange() {
+    final p = postChanges._post!;
+    if (p.hpid != post.hpid || p.type != post.type) return;
+    if (postChanges._deleted) {
+      widget.onDeleted?.call(post);
+      return;
+    }
+    if (!identical(p, post)) post.update(p);
+    setState(() {});
+  }
+
+  void _comments() {
+    if (!isWide(context)) {
+      openPost(context, post, focusComment: post.comments == 0);
+      return;
+    }
+    setState(() => _expanded = !_expanded);
+    updateKeepAlive();
+  }
 
   Future<void> _vote(int v) async {
     final old = post.vote;
@@ -42,6 +99,7 @@ class _PostCardState extends State<PostCard> {
     });
     try {
       await api.votePost(post, next);
+      postChanges.changed(post);
     } on Object catch (e) {
       if (mounted) {
         setState(() {
@@ -85,6 +143,7 @@ class _PostCardState extends State<PostCard> {
           }
       }
       widget.onChanged?.call();
+      postChanges.changed(post);
     } on Object catch (e) {
       if (mounted) showError(context, e);
     }
@@ -110,13 +169,14 @@ class _PostCardState extends State<PostCard> {
             });
           }
           widget.onChanged?.call();
+          postChanges.changed(post);
         }
       case 'delete':
         if (!await confirm(context, 'Delete this post?')) return;
         try {
           await api.deletePost(post);
-          widget.onDeleted?.call(post);
-          if (mounted && widget.full) Navigator.of(context).pop(post);
+          if (mounted && widget.full) leavePage(context, post);
+          postChanges.changed(post, deleted: true);
         } on Object catch (e) {
           if (mounted) showError(context, e);
         }
@@ -132,6 +192,7 @@ class _PostCardState extends State<PostCard> {
             });
           }
           widget.onChanged?.call();
+          postChanges.changed(post);
           if (mounted) showInfo(context, close ? 'Comments closed' : 'Comments open again');
         } on Object catch (e) {
           if (mounted) showError(context, e);
@@ -152,6 +213,7 @@ class _PostCardState extends State<PostCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final nc = context.nc;
     final theme = Theme.of(context);
     final muted = TextStyle(color: nc.muted, fontSize: 12.5);
@@ -262,8 +324,8 @@ class _PostCardState extends State<PostCard> {
         const SizedBox(width: 8),
         TextButton.icon(
           style: TextButton.styleFrom(foregroundColor: nc.muted, visualDensity: VisualDensity.compact),
-          onPressed: widget.full ? null : () => openPost(context, post, focusComment: post.comments == 0),
-          icon: const Icon(Icons.chat_bubble_outline, size: 18),
+          onPressed: widget.full ? null : _comments,
+          icon: Icon(_expanded ? Icons.chat_bubble : Icons.chat_bubble_outline, size: 18),
           label: Text('${post.comments}'),
         ),
         const Spacer(),
@@ -303,9 +365,19 @@ class _PostCardState extends State<PostCard> {
       ),
     );
 
+    if (widget.full) return Card(clipBehavior: Clip.antiAlias, child: body);
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: widget.full ? body : InkWell(onTap: () => openPost(context, post), child: body),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PostDrag(
+            post: post,
+            child: InkWell(onTap: () => openPost(context, post), child: body),
+          ),
+          if (_expanded) PostPage.inline(post: post, focusComment: post.comments == 0),
+        ],
+      ),
     );
   }
 
