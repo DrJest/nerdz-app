@@ -52,7 +52,14 @@ class Deck extends ChangeNotifier {
   final columns = <DeckColumn>[];
 
   /// A post is being dragged: it can become a column.
-  bool dragging = false;
+  PageSpec? dragged;
+  bool get dragging => dragged != null;
+
+  /// The post being dragged has a column: it can't have another.
+  bool get draggedIsOpen => dragging && _find(dragged!) != null;
+
+  /// The column whose header is being dragged.
+  DeckColumn? moving;
 
   /// The column to scroll to.
   DeckColumn? revealed;
@@ -88,8 +95,8 @@ class Deck extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setDragging({required bool dragging}) {
-    this.dragging = dragging;
+  void setDragged(PageSpec? post) {
+    dragged = post;
     notifyListeners();
   }
 
@@ -135,21 +142,32 @@ class Deck extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Puts a column with [spec] at [index]: the one that shows it already moves there.
+  /// Puts a new column with [spec] at [index], unless it is already open.
   void drop(PageSpec spec, int index, {required KeyedPage page}) {
-    final existing = _find(spec);
-    var at = index;
-    if (existing != null) {
-      final old = columns.indexOf(existing);
-      columns.removeAt(old);
-      if (old < at) at--;
+    dragged = null;
+    if (_find(spec) != null) {
+      notifyListeners();
+      return;
     }
-    final column = existing ?? DeckColumn([SpecRoute<void>(spec, page)]);
-    if (!column.persistent) _keep(column);
-    columns.insert(at.clamp(0, columns.length), column);
-    dragging = false;
+    final column = DeckColumn([SpecRoute<void>(spec, page)], persistent: true);
+    columns.insert(index.clamp(0, columns.length), column);
     _reveal(column);
     unawaited(_save());
+  }
+
+  /// Takes the header of [column] to move it, or leaves it (null).
+  void setMoving(DeckColumn? column) {
+    moving = column;
+    notifyListeners();
+    if (column == null) unawaited(_save());
+  }
+
+  /// Puts the column being moved at [index].
+  void moveTo(int index) {
+    final column = moving;
+    if (column == null || columns.indexOf(column) == index || !columns.remove(column)) return;
+    columns.insert(index.clamp(0, columns.length), column);
+    notifyListeners();
   }
 
   /// Makes [column] persistent.

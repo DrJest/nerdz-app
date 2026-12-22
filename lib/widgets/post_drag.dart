@@ -18,8 +18,8 @@ class PostDrag extends StatelessWidget {
     final deck = deckOf(context);
     // always there, or the card would lose its state when the layout changes
     final max = deck == null ? 0 : 1;
-    void started() => deck?.setDragging(dragging: true);
-    void ended() => deck?.setDragging(dragging: false);
+    void started() => deck?.setDragged(postSpec(post));
+    void ended() => deck?.setDragged(null);
     final feedback = _Feedback(post);
     return _TouchDrag(
       data: post,

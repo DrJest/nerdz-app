@@ -1052,4 +1052,81 @@ void main() {
     await tester.pumpAndSettle();
     expect(field.hitTestable(), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a post that is open cannot be dropped again', (tester) async {
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    final drag = await tester.startGesture(
+      tester.getCenter(find.descendant(of: _card(9), matching: find.text('text of post 9'))),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(40, 0));
+    await drag.moveTo(const Offset(1300, 400));
+    await tester.pumpAndSettle();
+    expect(find.text("Can't open a pane twice"), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline), findsOneWidget);
+    expect(find.text('Drop here for a new column'), findsNothing);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.text("Can't open a pane twice"), findsNothing);
+    expect(_posts, findsOneWidget);
+    // it is as it was: the next one takes its place
+    await _tap(tester, find.text('text of post 8'));
+    expect(_posts, findsOneWidget);
+  });
+
+  group('the columns move by their header', () {
+    List<int> order(WidgetTester tester) => [
+      for (final c in tester.element(find.byType(FeedPage)).read<Deck>().columns) c.top.spec.pid,
+    ];
+    Future<void> columns(WidgetTester tester, List<int> pids, {Size size = _wide}) async {
+      SharedPreferences.setMockInitialValues({
+        savedColumnsKey: [for (final p in pids) PageSpec.post(BoardType.user, 2, p, label: 'ada').encode()],
+      });
+      await _start(tester, size: size);
+    }
+
+    for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+      testWidgets('with ${kind.name}', (tester) async {
+        await columns(tester, [9, 6]);
+        await tester.enterText(find.descendant(of: _column(9), matching: find.byType(TextField)), 'a draft');
+        final from = tester.getTopLeft(_column(9)) + const Offset(100, 28);
+        final drag = await tester.startGesture(from, kind: kind);
+        for (var i = 1; i <= 10; i++) {
+          await drag.moveBy(const Offset(40, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(order(tester), [6, 9]);
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(_column(6)).dx, lessThan(tester.getTopLeft(_column(9)).dx));
+        expect(find.text('a draft'), findsOneWidget);
+        // it is saved
+        rootRoutes.routes.clear();
+        await _start(tester);
+        expect(order(tester), [6, 9]);
+        // below the header nothing moves
+        await tester.dragFrom(tester.getTopLeft(_column(6)) + const Offset(100, 500), const Offset(400, 0), kind: kind);
+        await tester.pumpAndSettle();
+        expect(order(tester), [6, 9]);
+      });
+    }
+
+    testWidgets('and scroll at the edge', (tester) async {
+      await columns(tester, [9, 6, 3, 2, 1]);
+      final drag = await tester.startGesture(
+        tester.getTopLeft(_column(9)) + const Offset(100, 28),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(30, 0));
+      await drag.moveTo(const Offset(1490, 28));
+      for (var i = 0; i < 200; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(order(tester).last, 9);
+      expect(order(tester).toSet(), {9, 6, 3, 2, 1});
+    });
+  });
 }

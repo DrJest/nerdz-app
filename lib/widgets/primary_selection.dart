@@ -15,7 +15,12 @@ Future<void> setPrimarySelection(String text) async {
 
 /// The text field where a click with the middle button at [position] pastes. None but on Linux.
 EditableTextState? pasteTarget(Offset position, int viewId) {
-  if (!_supported) return null;
+  final field = _supported ? textFieldAt(position, viewId) : null;
+  return field == null || field.widget.readOnly ? null : field;
+}
+
+/// The text field at [position], if there is one.
+EditableTextState? textFieldAt(Offset position, int viewId) {
   final hits = HitTestResult();
   WidgetsBinding.instance.hitTestInView(hits, position, viewId);
   // all of the field, not only its text
@@ -24,7 +29,7 @@ EditableTextState? pasteTarget(Offset position, int viewId) {
   void find(RenderObject o) => o is RenderEditable ? editable = o : o.visitChildren(find);
   field.firstOrNull?.visitChildren(find);
   final state = editable?.textSelectionDelegate;
-  return state is EditableTextState && !state.widget.readOnly ? state : null;
+  return state is EditableTextState ? state : null;
 }
 
 /// The primary selection for the text fields of the app [child]: what is selected in them goes

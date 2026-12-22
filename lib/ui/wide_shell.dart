@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/models.dart';
@@ -198,6 +199,39 @@ class _MiddleClick extends StatelessWidget {
   );
 }
 
+/// Tells when the header of [child] is dragged sideways, with the mouse or a finger.
+class _HeaderDrag extends StatelessWidget {
+  const new({required this.onStart, required this.onMove, required this.onEnd, required this.child});
+  final VoidCallback onStart;
+  final ValueChanged<Offset> onMove;
+  final VoidCallback onEnd;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => RawGestureDetector(
+    gestures: {
+      _HeaderDragRecognizer: GestureRecognizerFactoryWithHandlers<_HeaderDragRecognizer>(
+        _HeaderDragRecognizer.new,
+        (r) => r
+          ..onStart = ((_) => onStart())
+          ..onUpdate = ((d) => onMove(d.globalPosition))
+          ..onEnd = ((_) => onEnd())
+          ..onCancel = onEnd,
+      ),
+    },
+    child: child,
+  );
+}
+
+class _HeaderDragRecognizer extends HorizontalDragGestureRecognizer {
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      event.localPosition.dy < kToolbarHeight &&
+      // there a drag selects
+      textFieldAt(event.position, event.viewId) == null &&
+      super.isPointerAllowed(event);
+}
+
 /// A page of [ShellPages], that leaves when the narrow layout takes it.
 class _Shared extends StatelessWidget {
   const new(this.page);
@@ -299,8 +333,13 @@ class _ColumnsState extends State<_Columns> {
   /// Where the dragged post would become a column: null when it is not over the columns.
   int? _hover;
 
+  /// Scrolls the columns while one is dragged to their edge.
+  EdgeDraggingAutoScroller? _edges;
+  Offset _pointer = Offset.zero;
+
   @override
   void dispose() {
+    _edges?.stopAutoScroll();
     _scroll.dispose();
     super.dispose();
   }
@@ -334,6 +373,29 @@ class _ColumnsState extends State<_Columns> {
         _scroll.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       }
     });
+  }
+
+  void _startMove(DeckColumn column, double width, double room) {
+    _edges = EdgeDraggingAutoScroller(
+      Scrollable.of(_area.currentContext!, axis: Axis.horizontal),
+      velocityScalar: 50,
+      // it scrolls a bit each time
+      onScrollViewScrolled: () => _move(_pointer, width, room),
+    );
+    widget.deck.setMoving(column);
+  }
+
+  void _move(Offset global, double width, double room) {
+    if (!mounted) return;
+    _pointer = global;
+    widget.deck.moveTo(min(_indexAt(global, width), widget.deck.columns.length - 1));
+    _edges?.startAutoScrollIfNecessary(Rect.fromCenter(center: global, width: min(120, room / 2), height: 1));
+  }
+
+  void _endMove() {
+    _edges?.stopAutoScroll();
+    _edges = null;
+    widget.deck.setMoving(null);
   }
 
   int _indexAt(Offset global, double width) {
@@ -431,7 +493,12 @@ class _ColumnsState extends State<_Columns> {
           child: AnimatedBuilder(
             animation: _scroll,
             builder: (_, child) => TickerMode(enabled: _inSight(i, width, room.width), child: child!),
-            child: _Column(deck: deck, column: c),
+            child: _HeaderDrag(
+              onStart: () => _startMove(c, width, room.width),
+              onMove: (at) => _move(at, width, room.width),
+              onEnd: _endMove,
+              child: _Column(deck: deck, column: c),
+            ),
           ),
         ),
     ];
@@ -442,7 +509,7 @@ class _ColumnsState extends State<_Columns> {
           key: const ValueKey('drop'),
           width: width,
           height: height,
-          child: _DropSpace(active: _hover != null),
+          child: _DropSpace(active: _hover != null, refused: deck.draggedIsOpen),
         ),
       );
     }
@@ -452,12 +519,16 @@ class _ColumnsState extends State<_Columns> {
 
 /// Where a dragged post becomes a column.
 class _DropSpace extends StatelessWidget {
-  const new({required this.active});
+  const new({required this.active, required this.refused});
   final bool active;
+
+  /// The post is already open.
+  final bool refused;
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
+    final color = refused ? scheme.error : scheme.primary;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       margin: const EdgeInsets.all(12),
@@ -469,10 +540,10 @@ class _DropSpace extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.view_column_outlined, size: 40, color: color),
+          Icon(refused ? Icons.error_outline : Icons.view_column_outlined, size: 40, color: color),
           const SizedBox(height: 8),
           Text(
-            'Drop here for a new column',
+            refused ? "Can't open a pane twice" : 'Drop here for a new column',
             textAlign: TextAlign.center,
             style: TextStyle(color: color),
           ),
@@ -525,6 +596,17 @@ class _Column extends StatelessWidget {
             ),
           ),
         ),
+        if (deck.moving == column)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .08),
+                  border: Border.all(color: color, width: 2),
+                ),
+              ),
+            ),
+          ),
         // a flash on the column just opened, or that already showed what was tapped
         Positioned.fill(
           child: IgnorePointer(
