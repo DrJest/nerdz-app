@@ -22,6 +22,9 @@ typedef ShellPages = ({Widget feed, Widget search, Widget notifications, Widget 
 const _paneWidth = 340.0;
 const _minHome = 400.0;
 const _maxHome = 740.0;
+
+/// The space on the left of the home when nothing is open around it.
+const _homeInset = 24.0;
 const _maxColumn = 600.0;
 const _minColumn = 360.0;
 
@@ -311,7 +314,8 @@ class _ColumnsState extends State<_Columns> {
       builder: (context, box) {
         final count = deck.columns.length + (deck.dragging ? 1 : 0);
         final alone = count == 0;
-        final home = alone ? box.maxWidth : min(max(box.maxWidth * .43, _minHome), _maxHome);
+        final inset = alone && deck.pane == null ? _homeInset : 0.0;
+        final home = alone ? min(box.maxWidth, _maxHome + inset) : min(max(box.maxWidth * .43, _minHome), _maxHome);
         final rest = box.maxWidth - home;
         final width = alone ? _minColumn : min(max(rest / count, _minColumn), _maxColumn);
         _reveal(width);
@@ -319,11 +323,11 @@ class _ColumnsState extends State<_Columns> {
           children: [
             SizedBox(
               width: home,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: _maxHome),
-                  child: widget.home,
-                ),
+              child: AnimatedPadding(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                padding: EdgeInsets.only(left: inset),
+                child: _Edge(child: widget.home),
               ),
             ),
             Expanded(key: _area, child: _target(width, box.maxHeight)),
@@ -421,6 +425,21 @@ class _DropSpace extends StatelessWidget {
   }
 }
 
+/// A thin line on the right of the home and of each column, to tell where it ends.
+class _Edge extends StatelessWidget {
+  const new({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    position: DecorationPosition.foreground,
+    decoration: BoxDecoration(
+      border: Border(right: BorderSide(color: context.nc.border)),
+    ),
+    child: child,
+  );
+}
+
 class _Column extends StatelessWidget {
   const new({required this.deck, required this.column});
   final Deck deck;
@@ -432,11 +451,7 @@ class _Column extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: context.nc.border)),
-            ),
+          child: _Edge(
             child: ColumnScope(
               deck: deck,
               column: column,

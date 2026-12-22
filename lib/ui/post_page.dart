@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
@@ -80,6 +81,15 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
   Post? _post;
   Object? _error;
   final _comments = <Comment>[];
+
+  /// The first comments arrived.
+  bool _loaded = false;
+
+  /// The comments of the post that are not in [_comments]: the older ones.
+  int _notShown = 0;
+
+  /// The pages alive: the wide layout can show a post both in the home and in a column.
+  static final _pages = <_PostPageState>{};
   bool _loadingComments = false;
   bool _hasOlder = false;
   final _reply = TextEditingController();
@@ -133,6 +143,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
   @override
   void initState() {
     super.initState();
+    _pages.add(this);
     _post = widget.post;
     _center = context.read<NotificationCenter>();
     _load();
@@ -146,6 +157,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
   void dispose() {
     _live?.cancel();
     _center.openPosts.remove(this);
+    _pages.remove(this);
     _reply.dispose();
     _replyFocus.dispose();
     _scroll.dispose();
@@ -240,27 +252,56 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
     try {
       final latest = await api.comments(p);
       if (!mounted) return;
-      setState(() {
-        final known = _comments.map((c) => c.hcid).toSet();
-        if (_comments.isEmpty) {
+      if (_comments.isEmpty) {
+        setState(() {
           _comments.addAll(latest);
+          _loaded = true;
           _hasOlder = latest.length >= 20;
-          if (_comments.length > p.comments) p.comments = _comments.length;
-        } else {
-          // a comment already shown may have grown: its author's next comment is appended to it
-          for (final c in latest.where((c) => known.contains(c.hcid))) {
-            _comments[_comments.indexWhere((o) => o.hcid == c.hcid)] = c;
-          }
-          final added = latest.where((c) => !known.contains(c.hcid)).toList();
-          _comments.addAll(added);
-          p.comments += added.length;
-        }
-      });
+          _notShown = max(0, p.comments - _comments.length);
+          p.comments = _comments.length + _notShown;
+        });
+      } else {
+        _merge(latest);
+      }
+      _share(latest);
       postChanges.changed(p);
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _loadingComments = false);
+    }
+  }
+
+  /// Takes comments that are new, or changed: voted, edited, or grown, since its author's next
+  /// comment is appended to it.
+  void _merge(List<Comment> comments) {
+    final p = _post!;
+    setState(() {
+      for (final c in comments) {
+        final i = _comments.indexWhere((o) => o.hcid == c.hcid);
+        if (i >= 0) {
+          _comments[i] = c;
+        } else if (_comments.isEmpty || c.hcid > _comments.first.hcid) {
+          _comments.add(c);
+        }
+      }
+      _comments.sort((a, b) => a.hcid.compareTo(b.hcid));
+      p.comments = _comments.length + _notShown;
+    });
+  }
+
+  void _remove(int hcid) => setState(() {
+    _comments.removeWhere((c) => c.hcid == hcid);
+    _post!.comments = _comments.length + _notShown;
+  });
+
+  /// The other pages with the same post.
+  Iterable<_PostPageState> get _others =>
+      _pages.where((o) => o != this && o._loaded && o._post?.hpid == _post?.hpid && o._post?.type == _post?.type);
+
+  void _share(List<Comment> comments) {
+    for (final o in _others) {
+      o._merge(comments);
     }
   }
 
@@ -321,6 +362,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
         setState(() {
           _comments.insertAll(0, older);
           _hasOlder = older.length >= 20;
+          _notShown = max(0, _notShown - older.length);
         });
       }
     } on Object catch (e) {
@@ -369,6 +411,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
     });
     try {
       await api.voteComment(p, c, next);
+      _share([c]);
     } on Object catch (e) {
       if (mounted) {
         setState(() {
@@ -394,6 +437,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
               ..message = edited.message
               ..revisions = edited.revisions;
           });
+          _share([c]);
         }
       case 'mute':
         await _mute(c);
@@ -409,10 +453,10 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
         try {
           await api.deleteComment(p, c);
           if (mounted) {
-            setState(() {
-              _comments.remove(c);
-              p.comments = p.comments > 0 ? p.comments - 1 : 0;
-            });
+            _remove(c.hcid);
+            for (final o in _others) {
+              o._remove(c.hcid);
+            }
             postChanges.changed(p);
           }
         } on Object catch (e) {

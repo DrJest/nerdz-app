@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +14,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/conversation_page.dart';
+import 'package:nerdz/ui/feed_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/profile_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
@@ -50,6 +53,9 @@ class _FakeApi extends NerdzApi {
   final sent = <String>[];
   final read = <String>[];
   bool manyComments = false;
+
+  /// Written by the tests, by pid.
+  final written = <int, List<Comment>>{};
 
   UserProfile _user(int id) => UserProfile.fromJson({'info': _info(id, _names[id]!), 'personal': <String, Object>{}});
 
@@ -93,13 +99,30 @@ class _FakeApi extends NerdzApi {
         'from': _info(1, 'tester'),
         'to': _info(1, 'tester'),
       }),
+    ...?written[p.pid],
   ];
 
   @override
   Future<Comment> newComment(Post p, String message) async {
     sent.add('${p.pid}: $message');
-    return (await comments(p)).first;
+    final c = Comment.fromJson({
+      'hcid': p.pid * 100 + 50 + sent.length,
+      'hpid': p.hpid,
+      'message': message,
+      'time': '2026-12-13T10:10:00Z',
+      'from': _info(1, 'tester'),
+      'to': _info(1, 'tester'),
+      'canDelete': true,
+    });
+    (written[p.pid] ??= []).add(c);
+    return c;
   }
+
+  @override
+  Future<void> deleteComment(Post p, Comment c) async => written[p.pid]!.removeWhere((o) => o.hcid == c.hcid);
+
+  @override
+  Future<void> voteComment(Post p, Comment c, int vote) async {}
 
   @override
   Future<void> votePost(Post p, int vote) async {}
@@ -175,6 +198,10 @@ class _FakeApi extends NerdzApi {
 /// Without the plugins and the websocket.
 class _FakeCenter extends NotificationCenter {
   new(super.api);
+  final live = StreamController<LiveEvent>.broadcast();
+
+  @override
+  Stream<LiveEvent> get events => live.stream;
 
   @override
   Future<void> start({required bool enabled}) => refresh();
@@ -551,5 +578,68 @@ void main() {
     await tester.enterText(field, 'one\ntwo\nthree\nfour\nfive');
     await tester.pumpAndSettle();
     expect(position.pixels + position.viewportDimension, moreOrLessEquals(bottom, epsilon: 1));
+  });
+
+  testWidgets('the home rests on the left, and moves to the edge when a column opens', (tester) async {
+    await _start(tester);
+    final rail = tester.getTopRight(find.byType(NavigationRail)).dx;
+    double gap() => tester.getTopLeft(find.byType(FeedPage)).dx - rail;
+    expect(gap(), inInclusiveRange(10, 40));
+    await _tap(tester, find.text('text of post 9'));
+    expect(gap(), lessThan(2));
+    await _tap(tester, _button('Close column'));
+    expect(gap(), inInclusiveRange(10, 40));
+  });
+
+  testWidgets('the comments of a post in the home and in a column are the same', (tester) async {
+    await _start(tester);
+    final home = find.byType(FeedPage);
+    Finder count(Finder of, int n) => find.descendant(
+      of: of,
+      matching: find.descendant(of: find.byWidgetPredicate((w) => w is TextButton), matching: find.text('$n')),
+    );
+    await _tap(tester, find.text('text of post 9'));
+    final column = find.byWidgetPredicate((w) => w is PostPage && !w.inline);
+    await _tap(tester, find.descendant(of: _card(9), matching: find.byIcon(Icons.chat_bubble_outline)));
+
+    // written in the home, then in the column
+    await tester.enterText(find.descendant(of: _card(9), matching: find.byType(TextField)), 'from the home');
+    await _tap(tester, _button('Send', of: _card(9)));
+    expect(find.descendant(of: column, matching: find.text('from the home')), findsOneWidget);
+    await tester.enterText(find.descendant(of: column, matching: find.byType(TextField)), 'from the column');
+    await _tap(tester, _button('Send', of: column));
+    expect(find.descendant(of: home, matching: find.text('from the column')), findsOneWidget);
+    expect(count(_card(9), 3), findsOneWidget);
+    expect(count(column, 3), findsOneWidget);
+
+    // voted and deleted
+    Finder tile(Finder of) => find
+        .ancestor(
+          of: find.descendant(of: of, matching: find.text('from the home')),
+          matching: find.byType(Row),
+        )
+        .first;
+    Finder comment(Finder of) => find.ancestor(of: tile(of), matching: find.byType(AnimatedContainer)).first;
+    Finder text(Finder of, String s) => find.descendant(of: of, matching: find.text(s));
+    await _tap(tester, find.descendant(of: comment(column), matching: find.byIcon(Icons.arrow_upward)));
+    expect(text(comment(home), '1'), findsOneWidget);
+    await _tap(tester, _button('More', of: comment(column)));
+    await _tap(tester, find.text('Delete'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+    expect(find.text('from the home'), findsNothing);
+    expect(count(_card(9), 2), findsOneWidget);
+    expect(count(column, 2), findsOneWidget);
+  });
+
+  testWidgets('a live comment is counted once, with the post open twice', (tester) async {
+    final api = await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    await _tap(tester, find.descendant(of: _card(9), matching: find.byIcon(Icons.chat_bubble_outline)));
+    final center = tester.element(find.byType(Shell)).read<NotificationCenter>() as _FakeCenter;
+    await api.newComment(_post(9), 'live');
+    center.live.add(LiveEvent({'type': 'user_comment', 'profile': 'ada', 'pid': '9'}));
+    await tester.pumpAndSettle();
+    expect(find.text('live'), findsNWidgets(2));
+    expect(find.widgetWithText(TextButton, '2'), findsNWidgets(2));
   });
 }
