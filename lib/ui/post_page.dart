@@ -353,6 +353,30 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
     });
   }
 
+  /// Scrolls to the last comment.
+  Future<void> _showNewest() async {
+    const duration = Duration(milliseconds: 300);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    if (widget.inline) {
+      // with the field below it, and only if it is not in sight
+      await Scrollable.ensureVisible(
+        context,
+        duration: duration,
+        curve: Curves.easeOut,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      return;
+    }
+    // the end of the list is a guess until it is built
+    for (var i = 0; i < 5 && mounted && _scroll.hasClients; i++) {
+      final end = _scroll.position.maxScrollExtent;
+      if (_scroll.offset >= end) break;
+      await _scroll.animateTo(end, duration: duration, curve: Curves.easeOut);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
   Future<void> _loadOlder() async {
     final p = _post;
     if (p == null || _comments.isEmpty) return;
@@ -382,6 +406,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
       await api.newComment(p, text);
       _reply.clear();
       await _loadNewest();
+      unawaited(_showNewest());
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {

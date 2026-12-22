@@ -9,6 +9,7 @@ import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/video_page.dart';
+import 'package:nerdz/widgets/image_window.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -170,9 +171,12 @@ String webUrlOf(Post p) {
 String webUrlOfBoard(Info info) => '${Config.siteUrl}/${Uri.encodeComponent(info.handle)}${info.isProject ? ':' : '.'}';
 
 void openImage(BuildContext context, String url) {
-  // over the whole window, not in a column
+  if (isWide(context)) {
+    showImageWindow(context, url);
+    return;
+  }
   push<void>(
-    Navigator.of(context, rootNavigator: true).context,
+    context,
     Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(

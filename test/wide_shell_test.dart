@@ -1129,4 +1129,83 @@ void main() {
       expect(order(tester).toSet(), {9, 6, 3, 2, 1});
     });
   });
+
+  group('a comment just sent is in sight', () {
+    void inSight(WidgetTester tester, Finder comment, Finder field) {
+      expect(comment.hitTestable(), findsOneWidget);
+      expect(tester.getBottomLeft(comment).dy, lessThan(tester.getTopLeft(field).dy));
+      expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(tester.view.physicalSize.height));
+    }
+
+    for (final (name, size) in [('column', const Size(1500, 500)), ('narrow layout', const Size(420, 500))]) {
+      testWidgets('in the $name', (tester) async {
+        final api = await _start(tester, size: size);
+        api.manyComments = true;
+        await _tap(tester, find.text('text of post 9'));
+        final field = find.descendant(of: _posts, matching: find.byType(TextField));
+        // from the top of the thread
+        expect(find.text('comment number 14').hitTestable(), findsNothing);
+        await tester.enterText(field, 'just\nsent');
+        await tester.pumpAndSettle();
+        await _tap(tester, _button('Send', of: _posts));
+        inSight(tester, find.text('just\nsent'), field);
+      });
+    }
+
+    testWidgets('in the home', (tester) async {
+      await _start(tester, size: const Size(1500, 500));
+      final icon = find.descendant(of: _card(9), matching: find.byIcon(Icons.chat_bubble_outline));
+      await _tap(tester, icon);
+      final field = find.descendant(of: _card(9), matching: find.byType(TextField));
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      final feed = tester.state<ScrollableState>(find.ancestor(of: _card(9), matching: find.byType(Scrollable)).first);
+      // the field at the bottom: the new comment pushes it out
+      feed.position.jumpTo(feed.position.pixels + tester.getBottomLeft(field).dy - 490);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'just sent');
+      await tester.pumpAndSettle();
+      await _tap(tester, _button('Send', of: _card(9)));
+      inSight(tester, find.text('just sent'), field);
+    });
+  });
+
+  testWidgets('an image opens in a window over the wide layout, in a page in the narrow one', (tester) async {
+    const url = 'https://example.com/a.png';
+    await _start(tester);
+    await _tap(tester, find.text('text of post 9'));
+    final window = find.byType(Dialog);
+    Future<void> open() async {
+      openImage(tester.element(_posts), url);
+      // the image never loads here
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await open();
+    expect(window, findsOneWidget);
+    expect(find.byType(FeedPage), findsOneWidget);
+    // over the whole layout, not in the column
+    expect(tester.getCenter(window).dx, _wide.width / 2);
+    await tester.tap(find.descendant(of: window, matching: _button('Close')));
+    await tester.pumpAndSettle();
+    expect(window, findsNothing);
+    // the background and Esc close it too
+    await open();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(window, findsNothing);
+    await open();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(window, findsNothing);
+    expect(_column(9), findsOneWidget);
+
+    _resize(tester, _narrow);
+    await tester.pumpAndSettle();
+    final pages = rootRoutes.pages.length;
+    await open();
+    expect(window, findsNothing);
+    expect(rootRoutes.pages, hasLength(pages + 1));
+  });
 }
