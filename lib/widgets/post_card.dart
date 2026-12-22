@@ -52,6 +52,8 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
   Post get post => widget.post;
   NerdzApi get api => context.read<NerdzApi>();
 
+  final _focus = FocusNode();
+
   /// The comments are shown below the post (wide layout).
   bool _expanded = false;
 
@@ -68,6 +70,7 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
   @override
   void dispose() {
     postChanges.removeListener(_onChange);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -385,7 +388,18 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
         children: [
           PostDrag(
             post: post,
-            child: InkWell(onTap: () => openPost(context, post), child: body),
+            child: InkWell(
+              focusNode: _focus,
+              // its own also shows for the focus of what is inside: the text, the buttons
+              focusColor: Colors.transparent,
+              onTap: () => openPost(context, post),
+              child: ListenableBuilder(
+                listenable: _focus,
+                builder: (_, child) =>
+                    ColoredBox(color: _focus.hasPrimaryFocus ? theme.focusColor : Colors.transparent, child: child),
+                child: body,
+              ),
+            ),
           ),
           if (_expanded) PostPage.inline(post: post, focusComment: post.comments == 0),
         ],

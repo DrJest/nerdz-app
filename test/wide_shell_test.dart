@@ -1003,6 +1003,28 @@ void main() {
       expect(find.text('Report'), findsOneWidget);
     }, variant: mobile);
 
+    testWidgets('does not light up its card when it has the focus', (tester) async {
+      await _start(tester, size: _narrow);
+      final text = find.text('text of post 9');
+      final ink = find.ancestor(of: text, matching: find.byType(InkWell)).first;
+      final color = Theme.of(tester.element(ink)).focusColor.toARGB32();
+      final lit = paints..something((_, args) => args.whereType<Paint>().any((p) => p.color.toARGB32() == color));
+      RenderObject card() => Material.of(tester.element(ink)) as RenderObject;
+
+      await select(tester, text);
+      await click(tester, tester.getCenter(text));
+      expect(_posts, findsNothing);
+      expect(card(), isNot(lit));
+      await click(tester, tester.getCenter(text));
+      expect(_posts, findsOneWidget);
+      await click(tester, tester.getCenter(find.byType(BackButton)));
+      expect(card(), isNot(lit));
+      // the keyboard still shows where it is
+      tester.widget<InkWell>(ink).focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      expect(card(), lit);
+    }, variant: desktop);
+
     testWidgets('lets a swipe scroll the columns', (tester) async {
       SharedPreferences.setMockInitialValues({
         savedColumnsKey: [
