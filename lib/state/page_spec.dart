@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/ui/bookmarks_page.dart';
+import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/directory_page.dart';
 import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/ui/post_page.dart';
@@ -11,7 +12,19 @@ import 'package:nerdz/ui/project_form_page.dart';
 import 'package:nerdz/ui/project_page.dart';
 import 'package:nerdz/ui/search_page.dart';
 
-enum PageKind { post, user, project, search, bookmarks, people, followedProjects, users, projects, newProject }
+enum PageKind {
+  post,
+  user,
+  project,
+  search,
+  bookmarks,
+  people,
+  followedProjects,
+  users,
+  projects,
+  newProject,
+  conversation,
+}
 
 /// The name of a post's page: its board (name or id) and pid.
 String postPageName(BoardType type, Object board, int pid) =>
@@ -33,6 +46,9 @@ class PageSpec {
   /// A list of the users (or projects) related to a board: [what] is the one of the API.
   new people(Info info, String what)
     : this(PageKind.people, board: info.id, type: info.type, label: '${info.handle}\n$what');
+
+  /// The private messages with [other].
+  new conversation(Info other) : this(PageKind.conversation, board: other.id, label: other.username);
 
   /// Null if [json] is not one of a spec.
   static PageSpec? decode(String json) {
@@ -87,7 +103,12 @@ class PageSpec {
     PageKind.users => DirectoryPage.users(key: key),
     PageKind.projects => DirectoryPage.projects(key: key),
     PageKind.newProject => ProjectFormPage(key: key),
+    PageKind.conversation => ConversationPage(key: key, other: _other),
   };
+
+  /// What is known of the other user before the messages load.
+  Info get _other =>
+      Info(id: board as int, name: '', username: label, website: '', image: '', closed: false, type: BoardType.user);
 
   Widget _people(Key key) {
     final [handle, what] = label.split('\n');
@@ -119,15 +140,6 @@ class SpecRoute<T> extends MaterialPageRoute<T> {
 
   /// The same page, for another navigator.
   SpecRoute<void> moved() => SpecRoute<void>(spec, page, key: pageKey);
-}
-
-/// The route of a conversation: in the wide layout it moves to the messages.
-class ConversationRoute extends MaterialPageRoute<void> {
-  new(this.other, {required this.pageKey, required super.builder, required String name})
-    : super(settings: RouteSettings(name: name));
-
-  final Info other;
-  final GlobalKey pageKey;
 }
 
 /// The routes of a navigator, from the bottom.

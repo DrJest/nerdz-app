@@ -8,17 +8,14 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
-import 'package:nerdz/ui/conversation_page.dart';
-import 'package:nerdz/ui/pms_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
-import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/title_bar.dart';
 import 'package:provider/provider.dart';
 
 /// The pages that the narrow and the wide layout share. Their keys move them from one to the
 /// other as they are.
-typedef ShellPages = ({Widget feed, Widget search, Widget notifications, Widget me});
+typedef ShellPages = ({Widget feed, Widget search, Widget notifications, Widget messages, Widget me});
 
 const _paneWidth = 340.0;
 
@@ -32,7 +29,7 @@ const _maxColumn = 600.0;
 const _minColumn = 360.0;
 
 /// The logged in app on a large window: a bar on the left, the home, and the columns opened from
-/// it. The messages and the settings cover them.
+/// it. The settings cover them.
 class WideShell extends StatefulWidget {
   const new({super.key, required this.pages, required this.onHome});
   final ShellPages pages;
@@ -51,8 +48,8 @@ class _WideShellState extends State<WideShell> {
     for (final p in DeckPane.values) p: GlobalKey<NavigatorState>(),
   };
 
-  /// The messages and the settings load when they are opened, then stay as they are left.
-  final Set<DeckView> _opened = {DeckView.feed};
+  /// The settings load when they are opened, then stay as they are left.
+  bool _settingsOpened = false;
 
   /// Back, on Android: closes what was opened last over the home, and then leaves the app.
   Future<void> _back(Deck deck) async {
@@ -60,15 +57,13 @@ class _WideShellState extends State<WideShell> {
     switch (deck.view) {
       case DeckView.settings:
         if (!await pop(_settings)) deck.show(DeckView.feed);
-      case DeckView.messages:
-        deck.show(DeckView.feed);
       case DeckView.feed:
         final pane = deck.pane;
         if (pane != null) {
           if (!await pop(_panes[pane])) deck.togglePane(null);
           return;
         }
-        final column = deck.columns.where((c) => !c.persistent).firstOrNull;
+        final column = deck.reusable;
         if (await pop(column?.navigator)) return;
         if (column != null && !column.hasDraft) return deck.close(column);
         if (!await pop(_home)) await SystemNavigator.pop();
@@ -78,7 +73,7 @@ class _WideShellState extends State<WideShell> {
   @override
   Widget build(BuildContext context) {
     final deck = context.watch<Deck>();
-    _opened.add(deck.view);
+    _settingsOpened |= deck.view == DeckView.settings;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -95,8 +90,7 @@ class _WideShellState extends State<WideShell> {
                   index: deck.view.index,
                   children: [
                     _feed(deck),
-                    if (_opened.contains(DeckView.messages)) _Messages(deck: deck) else const SizedBox(),
-                    if (_opened.contains(DeckView.settings))
+                    if (_settingsOpened)
                       _Nested(navigatorKey: _settings, child: const SettingsPage())
                     else
                       const SizedBox(),
@@ -148,6 +142,7 @@ class _WideShellState extends State<WideShell> {
                     for (final (pane, page) in [
                       (DeckPane.search, widget.pages.search),
                       (DeckPane.notifications, widget.pages.notifications),
+                      (DeckPane.messages, widget.pages.messages),
                       (DeckPane.me, widget.pages.me),
                     ])
                       ColumnScope(
@@ -208,7 +203,7 @@ class _Rail extends StatelessWidget {
       case 2:
         deck.togglePane(DeckPane.notifications);
       case 3:
-        deck.show(DeckView.messages);
+        deck.togglePane(DeckPane.messages);
       case 4:
         deck.togglePane(DeckPane.me);
     }
@@ -232,9 +227,9 @@ class _Rail extends StatelessWidget {
       minWidth: 64,
       selectedIndex: switch ((deck.view, deck.pane)) {
         (DeckView.settings, _) => null,
-        (DeckView.messages, _) => 3,
         (_, DeckPane.search) => 1,
         (_, DeckPane.notifications) => 2,
+        (_, DeckPane.messages) => 3,
         (_, DeckPane.me) => 4,
         (_, null) => 0,
       },
@@ -355,7 +350,7 @@ class _ColumnsState extends State<_Columns> {
               child: _scrolling(
                 ConstrainedBox(
                   constraints: BoxConstraints(minWidth: rest),
-                  child: _target(column, box.maxHeight),
+                  child: _target(column, Size(rest, box.maxHeight)),
                 ),
               ),
             ),
@@ -371,7 +366,14 @@ class _ColumnsState extends State<_Columns> {
     child: SingleChildScrollView(controller: _scroll, scrollDirection: Axis.horizontal, child: child),
   );
 
-  Widget _target(double width, double height) {
+  /// The column at [i] can be read: most of it, or of the [room] if it is less, is in sight.
+  bool _inSight(int i, double width, double room) {
+    final left = i * width - (_scroll.hasClients ? _scroll.offset : 0);
+    return min(left + width, room) - max(left, 0) >= min(width, room) / 2;
+  }
+
+  /// [room] is the space where the columns scroll.
+  Widget _target(double width, Size room) {
     final deck = widget.deck;
     return DragTarget<Post>(
       key: _area,
@@ -390,19 +392,25 @@ class _ColumnsState extends State<_Columns> {
           page: (key) => PostPage(key: key, post: post),
         );
       },
-      builder: (context, _, _) => Row(children: _row(width, height)),
+      builder: (context, _, _) => Row(children: _row(width, room)),
     );
   }
 
-  List<Widget> _row(double width, double height) {
+  List<Widget> _row(double width, Size room) {
+    final height = room.height;
     final deck = widget.deck;
     final row = <Widget>[
-      for (final c in deck.columns)
+      for (final (i, c) in deck.columns.indexed)
         SizedBox(
           key: ObjectKey(c),
           width: width,
           height: height,
-          child: _Column(deck: deck, column: c),
+          // what is scrolled away is not read, and is notified
+          child: AnimatedBuilder(
+            animation: _scroll,
+            builder: (_, child) => TickerMode(enabled: _inSight(i, width, room.width), child: child!),
+            child: _Column(deck: deck, column: c),
+          ),
         ),
     ];
     if (deck.dragging) {
@@ -506,66 +514,6 @@ class _Column extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The conversations, and the one chosen next to them.
-class _Messages extends StatefulWidget {
-  const new({required this.deck});
-  final Deck deck;
-
-  @override
-  State<_Messages> createState() => _MessagesState();
-}
-
-class _MessagesState extends State<_Messages> {
-  final GlobalKey<NavigatorState> _list = GlobalKey();
-  final ValueNotifier<int> _changes = ValueNotifier(0);
-
-  @override
-  void dispose() {
-    _changes.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final deck = widget.deck;
-    final open = deck.conversation;
-    return Row(
-      children: [
-        SizedBox(
-          width: _paneWidth,
-          child: _Nested(
-            navigatorKey: _list,
-            // the route does not build again with this widget
-            child: Consumer<Deck>(
-              builder: (_, d, _) => PmsPage(selected: d.conversation?.other.id, changes: _changes),
-            ),
-          ),
-        ),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: open == null
-              ? const EmptyState(icon: Icons.forum_outlined, message: 'Choose a conversation')
-              : LiveStack(
-                  index: deck.conversations.indexOf(open),
-                  children: [
-                    for (final c in deck.conversations)
-                      ConversationPage(
-                        key: c.pageKey,
-                        other: c.other,
-                        onChanged: () => _changes.value++,
-                        onDeleted: () {
-                          deck.closeConversation(c);
-                          _changes.value++;
-                        },
-                      ),
-                  ],
-                ),
         ),
       ],
     );

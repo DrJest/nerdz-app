@@ -179,6 +179,9 @@ class _FakeApi extends NerdzApi {
   }
 
   @override
+  Future<void> deleteConversation(int other) async {}
+
+  @override
   Future<Pm> sendPm(int other, String message) async {
     sent.add('pm $other: $message');
     return (await conversation(other)).first;
@@ -423,42 +426,105 @@ void main() {
     expect(_posts, findsNothing);
   });
 
-  testWidgets('the settings and the messages cover the columns, and leave them as they were', (tester) async {
-    final api = await _start(tester);
+  testWidgets('the settings cover the columns, and leave them as they were', (tester) async {
+    await _start(tester);
     await _tap(tester, find.text('text of post 9'));
     await tester.enterText(find.descendant(of: _column(9), matching: find.byType(TextField)), 'a draft');
     await _tap(tester, _button('Settings'));
     expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.text('a draft'), findsNothing);
+    await _tap(tester, _button('Home'));
+    expect(find.text('a draft'), findsOneWidget);
+  });
+
+  testWidgets('conversations are columns like the others', (tester) async {
+    var api = await _start(tester);
+    final chats = find.byType(ConversationPage);
+    Finder name(String who) => find.descendant(of: chats, matching: find.text(who));
+    FontStyle? style(String who) => tester.widget<Text>(name(who)).style?.fontStyle;
 
     await _tap(tester, _button('Messages'));
-    expect(find.text('Choose a conversation'), findsOneWidget);
+    expect(find.text('last of ada'), findsOneWidget);
+    expect(find.byType(FeedPage), findsOneWidget);
     expect(api.read, isEmpty);
+    // the next page takes the place of the one opened by a tap
     await _tap(tester, find.text('last of ada'));
-    expect(find.text('from ada'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'to finish');
+    expect(style('ada'), FontStyle.italic);
     await _tap(tester, find.text('last of nessuno'));
-    expect(find.text('to finish'), findsNothing);
+    expect(chats, findsOneWidget);
+    expect(find.text('from nessuno'), findsOneWidget);
+    // not the one of what the user is writing
+    await tester.enterText(find.descendant(of: chats, matching: find.byType(TextField)), 'to finish');
     await _tap(tester, find.text('last of ada'));
+    expect(chats, findsNWidgets(2));
     expect(find.text('to finish'), findsOneWidget);
+    await _doubleTap(tester, name('ada'));
+    expect(style('ada'), isNull);
+    // the list closes, they stay
+    await _tap(tester, _button('Close').first);
+    expect(find.text('last of ada'), findsNothing);
+    expect(chats, findsNWidgets(2));
+    await _tap(tester, find.text('text of post 9'));
+    expect(_column(9), findsOneWidget);
 
-    await _tap(tester, _button('Home'));
+    rootRoutes.routes.clear();
+    api = await _start(tester);
+    expect(chats, findsNWidgets(2));
+    expect(find.text('from ada'), findsOneWidget);
+    expect(api.read, unorderedEquals(['ada', 'nessuno']));
+  });
+
+  testWidgets('deleting a conversation closes its column', (tester) async {
+    await _start(tester);
+    await _tap(tester, _button('Messages'));
+    await _tap(tester, find.text('last of ada'));
+    await _tap(
+      tester,
+      find.descendant(of: find.byType(ConversationPage), matching: find.byType(PopupMenuButton<String>)),
+    );
+    await _tap(tester, find.text('Delete conversation'));
+    await _tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.byType(FilledButton)));
     expect(find.byType(ConversationPage), findsNothing);
-    expect(find.text('a draft'), findsOneWidget);
+    expect(find.text('last of nessuno'), findsOneWidget);
   });
 
   testWidgets('hidden pages do not count as on screen', (tester) async {
     await _start(tester);
     final center = tester.element(find.byType(Shell)).read<NotificationCenter>();
+    await _tap(tester, _button('Messages'));
+    await _tap(tester, find.text('last of ada'));
+    await _doubleTap(tester, find.descendant(of: find.byType(ConversationPage), matching: find.text('ada')));
+    await _tap(tester, _button('Close').first);
     await _tap(tester, find.text('text of post 9'));
     expect(center.openPosts.values, ['ada.9']);
-    await _tap(tester, _button('Messages'));
+    expect(center.openConversations.values, ['ada']);
+    await _tap(tester, _button('Settings'));
     expect(center.openPosts, isEmpty);
-    await _tap(tester, find.text('last of ada'));
-    expect(center.openConversation, 'ada');
+    expect(center.openConversations, isEmpty);
     await _tap(tester, _button('Home'));
-    expect(center.openConversation, isNull);
     expect(center.openPosts.values, ['ada.9']);
+    expect(center.openConversations.values, ['ada']);
+  });
+
+  testWidgets('a conversation scrolled away is not read', (tester) async {
+    final specs = [
+      for (final pid in [6, 5]) PageSpec.post(BoardType.user, 2, pid, label: 'ada'),
+    ];
+    final chat = PageSpec.conversation(Info.fromJson(_info(2, 'ada')));
+    SharedPreferences.setMockInitialValues({
+      savedColumnsKey: [
+        for (final s in [...specs, chat]) s.encode(),
+      ],
+    });
+    final api = await _start(tester);
+    final center = tester.element(find.byType(Shell)).read<NotificationCenter>();
+    expect(center.openPosts.values, unorderedEquals(['ada.6', 'doch.5']));
+    expect(center.openConversations, isEmpty);
+    expect(api.read, isEmpty);
+    await _tap(tester, _button('Messages'));
+    await _tap(tester, find.text('last of ada'));
+    expect(center.openConversations.values, ['ada']);
+    expect(api.read, ['ada']);
   });
 
   testWidgets('what is open and written moves between the layouts', (tester) async {

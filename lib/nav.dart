@@ -69,9 +69,6 @@ void leavePage(BuildContext context, [Object? result]) {
   }
 }
 
-/// The name of the conversation with [username].
-String conversationPageName(String username) => 'pm:${username.toLowerCase()}';
-
 void openUser(BuildContext context, Object idOrName) => open<void>(context, PageSpec.user(idOrName));
 
 void openProject(BuildContext context, Object idOrName) => open<void>(context, PageSpec.project(idOrName));
@@ -107,24 +104,11 @@ void openPostRef(
 
 void openHashtag(BuildContext context, String tag) => open<void>(context, PageSpec.search('#$tag'));
 
-Future<void> openConversation(BuildContext context, Info user) {
-  final deck = deckOf(context);
-  if (deck != null) {
-    deck.openConversation(user);
-    return Future.value();
-  }
-  return _push<void>(context, conversationRoute(user));
-}
-
-ConversationRoute conversationRoute(Info user, {GlobalKey? pageKey}) {
-  final key = pageKey ?? GlobalKey();
-  return ConversationRoute(
-    user,
-    pageKey: key,
-    name: conversationPageName(user.username),
-    builder: (_) => ConversationPage(key: key, other: user),
-  );
-}
+Future<void> openConversation(BuildContext context, Info user) => open<void>(
+  context,
+  PageSpec.conversation(user),
+  page: (key) => ConversationPage(key: key, other: user),
+);
 
 /// NERDZ links are opened in the app: /user. /user.12 /project: /project:12
 bool _openInternal(BuildContext context, Uri uri) {

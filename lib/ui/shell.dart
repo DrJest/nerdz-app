@@ -38,6 +38,7 @@ class _ShellState extends State<Shell> {
     feed: FeedPage(key: GlobalKey(), controller: _feed),
     search: SearchPage(key: GlobalKey(), embedded: true),
     notifications: NotificationsPage(key: GlobalKey()),
+    messages: PmsPage(key: GlobalKey()),
     me: MePage(key: GlobalKey()),
   );
 
@@ -84,14 +85,14 @@ class _ShellState extends State<Shell> {
     }
   }
 
-  /// The tab of the narrow layout becomes a pane or a view. No listener yet: this widget builds.
+  /// The tab of the narrow layout becomes a pane. No listener yet: this widget builds.
   void _toPane() {
     _deck
-      ..view = _tab == 3 ? DeckView.messages : DeckView.feed
+      ..view = DeckView.feed
       ..pane = switch (_tab) {
         1 => DeckPane.search,
         2 => DeckPane.notifications,
-        3 => _deck.pane,
+        3 => DeckPane.messages,
         4 => DeckPane.me,
         _ => null,
       };
@@ -99,33 +100,27 @@ class _ShellState extends State<Shell> {
 
   void _toTab() {
     _tab = switch ((_deck.view, _deck.pane)) {
-      (DeckView.messages, _) => 3,
       (DeckView.settings, _) || (_, DeckPane.me) => 4,
       (_, DeckPane.search) => 1,
       (_, DeckPane.notifications) => 2,
+      (_, DeckPane.messages) => 3,
       (_, null) => 0,
     };
   }
 
-  /// The window got wide: the pages open over the tabs become a column, or a conversation of the
-  /// messages. With something else on top (an edit, an image) they wait for it to close.
+  /// The window got wide: the pages open over the tabs become a column. With something else on top (an edit, an image) they wait for it to close.
   void _toWide() {
     if (!mounted || _wide != true) return;
     // from the first column, wherever they were scrolled to
     _deck.revealStart();
     final open = rootRoutes.pages.skip(1).toList();
     if (open.isEmpty) return;
-    final other = open.where((r) => r is! SpecRoute && r is! ConversationRoute).lastOrNull;
+    final other = open.where((r) => r is! SpecRoute).lastOrNull;
     if (other != null) {
       unawaited(other.popped.then((_) => WidgetsBinding.instance.addPostFrameCallback((_) => _toWide())));
       return;
     }
-    final pages = open.whereType<SpecRoute<dynamic>>().map((r) => r.moved()).toList();
-    if (pages.isNotEmpty) _deck.adopt(pages);
-    for (final c in open.whereType<ConversationRoute>()) {
-      _deck.openConversation(c.other, pageKey: c.pageKey);
-    }
-    if (open.last is SpecRoute) _deck.show(DeckView.feed);
+    _deck.adopt(open.whereType<SpecRoute<dynamic>>().map((r) => r.moved()).toList());
     open.forEach(navigatorKey.currentState!.removeRoute);
   }
 
@@ -133,14 +128,10 @@ class _ShellState extends State<Shell> {
   void _toNarrow() {
     if (!mounted || (_wide ?? true)) return;
     final nav = navigatorKey.currentState!;
-    final conversation = _deck.conversation;
-    if (_deck.view == DeckView.messages) {
-      if (conversation == null) return;
-      _deck.closeConversation(conversation);
-      nav.push(conversationRoute(conversation.other, pageKey: conversation.pageKey));
-    } else if (_deck.view == DeckView.feed && _deck.pane == null) {
-      _deck.release().map((r) => r.moved()).forEach(nav.push);
-    }
+    if (_deck.view != DeckView.feed) return;
+    // a conversation goes over the list it was opened from
+    final chat = _deck.pane == DeckPane.messages && _deck.reusable?.top.spec.kind == PageKind.conversation;
+    if (_deck.pane == null || chat) _deck.release().map((r) => r.moved()).forEach(nav.push);
   }
 
   @override
@@ -216,9 +207,9 @@ class _ShellState extends State<Shell> {
 
   Widget _narrow(BuildContext context) {
     final counts = context.watch<NotificationCenter>().counts;
-    final (:feed, :search, :notifications, :me) = _pages;
+    final (:feed, :search, :notifications, :messages, :me) = _pages;
     return Scaffold(
-      body: IndexedStack(index: _tab, children: [feed, search, notifications, const PmsPage(), me]),
+      body: IndexedStack(index: _tab, children: [feed, search, notifications, messages, me]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,

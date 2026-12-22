@@ -18,16 +18,13 @@ import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:provider/provider.dart';
 
+/// Changes when a message is sent or deleted: the list of the conversations can be next to them.
+final ValueNotifier<int> conversationChanges = ValueNotifier(0);
+
 /// The private conversation with another user.
 class ConversationPage extends StatefulWidget {
-  const new({super.key, required this.other, this.onChanged, this.onDeleted});
+  const new({super.key, required this.other});
   final Info other;
-
-  /// A message was sent or deleted.
-  final VoidCallback? onChanged;
-
-  /// The conversation was deleted. By default the page goes back.
-  final VoidCallback? onDeleted;
 
   @override
   State<ConversationPage> createState() => _ConversationPageState();
@@ -44,8 +41,12 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
   StreamSubscription<LiveEvent>? _live;
   late final NotificationCenter _center;
 
-  /// Messages came while the conversation was hidden: loading them reads them.
-  bool _stale = false;
+  /// There are messages to load once the conversation is on screen: loading them reads them.
+  bool _stale = true;
+
+  /// First what the page was opened with (a saved column only knows the name), then what the
+  /// messages say.
+  late Info _other = widget.other;
 
   NerdzApi get api => context.read<NerdzApi>();
 
@@ -57,25 +58,26 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
     super.initState();
     _center = context.read<NotificationCenter>();
     _live = _center.events
-        .where((e) => e.type == 'pm' && e.username.toLowerCase() == widget.other.username.toLowerCase())
+        .where((e) => e.type == 'pm' && e.username.toLowerCase() == _other.username.toLowerCase())
         .listen((_) => onScreen ? _loadNewest() : _stale = true);
-    _loadNewest();
   }
 
   @override
   void onScreenChanged() {
     if (onScreen) {
-      _center.openConversation = widget.other.username;
+      _setOpen();
       if (_stale) _loadNewest();
       _stale = false;
-    } else if (_center.openConversation == widget.other.username) {
-      _center.openConversation = null;
+    } else {
+      _center.openConversations.remove(this);
     }
   }
 
+  void _setOpen() => _center.openConversations[this] = _other.username.toLowerCase();
+
   @override
   void dispose() {
-    if (_center.openConversation == widget.other.username) _center.openConversation = null;
+    _center.openConversations.remove(this);
     _live?.cancel();
     _text.dispose();
     super.dispose();
@@ -83,16 +85,18 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
 
   Future<void> _loadNewest() async {
     try {
-      final latest = await api.conversation(widget.other.id);
+      final latest = await api.conversation(_other.id);
       if (!mounted) return;
       setState(() {
         final known = _pms.map((p) => p.pmid).toSet();
         if (_pms.isEmpty) _hasOlder = latest.length >= 30;
         _pms.insertAll(0, latest.where((p) => !known.contains(p.pmid)));
         _pms.sort((a, b) => b.pmid.compareTo(a.pmid));
+        _other = latest.expand((p) => [p.from, p.to]).where((u) => u.id == _other.id).firstOrNull ?? _other;
         _loading = false;
         _error = null;
       });
+      if (onScreen) _setOpen();
       unawaited(_center.refresh());
     } on Object catch (e) {
       if (mounted) {
@@ -107,7 +111,7 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
   Future<void> _loadOlder() async {
     if (_pms.isEmpty) return;
     try {
-      final older = await api.conversation(widget.other.id, older: _pms.last.pmid);
+      final older = await api.conversation(_other.id, older: _pms.last.pmid);
       if (mounted) {
         setState(() {
           _pms.addAll(older);
@@ -124,11 +128,11 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
     if (text.isEmpty || _sending || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     try {
-      await api.sendPm(widget.other.id, text);
+      await api.sendPm(_other.id, text);
       if (!mounted) return;
       _text.clear();
       await _loadNewest();
-      widget.onChanged?.call();
+      conversationChanges.value++;
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -137,11 +141,11 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
   }
 
   Future<void> _deleteConversation() async {
-    if (!await confirm(context, 'Delete the conversation with ${widget.other.username}?')) return;
+    if (!await confirm(context, 'Delete the conversation with ${_other.username}?')) return;
     try {
-      await api.deleteConversation(widget.other.id);
-      if (!mounted) return;
-      widget.onDeleted == null ? Navigator.of(context).pop() : widget.onDeleted!();
+      await api.deleteConversation(_other.id);
+      conversationChanges.value++;
+      if (mounted) leavePage(context);
     } on Object catch (e) {
       if (mounted) showError(context, e);
     }
@@ -150,9 +154,9 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
   Future<void> _deletePm(Pm pm) async {
     if (!await confirm(context, 'Delete this message?')) return;
     try {
-      await api.deletePm(widget.other.id, pm.pmid);
+      await api.deletePm(_other.id, pm.pmid);
       if (mounted) setState(() => _pms.remove(pm));
-      widget.onChanged?.call();
+      conversationChanges.value++;
     } on Object catch (e) {
       if (mounted) showError(context, e);
     }
@@ -196,24 +200,27 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
     return Scaffold(
       appBar: AppBar(
         titleSpacing: Navigator.of(context).canPop() ? 0 : null,
-        title: InkWell(
-          onTap: () => openUser(context, widget.other.id),
-          child: Row(
-            children: [
-              Avatar(info: widget.other, size: 34),
-              const SizedBox(width: 10),
-              Text(widget.other.username),
-            ],
-          ),
+        title: Row(
+          children: [
+            Avatar(info: _other, size: 34, onTap: () => openUser(context, _other.id)),
+            const SizedBox(width: 10),
+            // in a column a double tap on the name keeps it: the avatar opens the profile
+            Expanded(
+              child: columnOf(context) == null
+                  ? InkWell(onTap: () => openUser(context, _other.id), child: Text(_other.username))
+                  : ColumnTitle(_other.username),
+            ),
+          ],
         ),
         actions: [
           PopupMenuButton<String>(
-            onSelected: (a) => a == 'delete' ? _deleteConversation() : openUser(context, widget.other.id),
+            onSelected: (a) => a == 'delete' ? _deleteConversation() : openUser(context, _other.id),
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'profile', child: Text('View profile')),
               PopupMenuItem(value: 'delete', child: Text('Delete conversation')),
             ],
           ),
+          ...columnActions(context),
         ],
       ),
       body: Column(
@@ -230,7 +237,7 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
     if (_pms.isEmpty) {
       return _error != null
           ? EmptyState(icon: Icons.cloud_off, message: '$_error', onRetry: _loadNewest)
-          : EmptyState(icon: Icons.waving_hand_outlined, message: 'Say hi to ${widget.other.username}!');
+          : EmptyState(icon: Icons.waving_hand_outlined, message: 'Say hi to ${_other.username}!');
     }
     return LayoutBuilder(builder: (_, box) => _list(me, box.maxWidth));
   }

@@ -38,9 +38,9 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
   - Blacklist and whitelist.
   - Theme and notifications.
 - **Columns** on tablets and desktops, when the window is at least 840 wide and 480 high (logical pixels).
-  - A tapped post, profile, project or search opens in a column on the right of the home; its title is in italics, and the next one takes its place. A double tap on the title makes the column persistent. A post dragged there (with a finger, after a long press) gets a persistent column of its own.
+  - A tapped post, profile, project, conversation or search opens in a column on the right of the home; its title is in italics, and the next one takes its place. A double tap on the title makes the column persistent. A post dragged there (with a finger, after a long press) gets a persistent column of its own.
   - Persistent columns come back at the next start.
-  - Search, notifications and the user's section open in a temporary pane on the left; messages and settings cover the columns and leave them as they were.
+  - Search, notifications, messages and the user's section open in a temporary pane on the left; the settings cover the columns and leave them as they were.
 - **Bookmarks**, followed projects, log out.
 - **Badges** for unread notifications and messages.
 

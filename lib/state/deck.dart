@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:nerdz/api/models.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/util.dart';
@@ -15,10 +14,10 @@ bool isWide(BuildContext context) {
 }
 
 /// What takes the space next to the bar of the wide layout.
-enum DeckView { feed, messages, settings }
+enum DeckView { feed, settings }
 
 /// The temporary pane on the left of the home.
-enum DeckPane { search, notifications, me }
+enum DeckPane { search, notifications, messages, me }
 
 /// A column on the right of the home, with its own history.
 class DeckColumn {
@@ -46,22 +45,11 @@ class DeckColumn {
   bool get hasDraft => drafts.any((d) => d.hasDraft);
 }
 
-/// A conversation opened in the messages of the wide layout.
-class DeckConversation {
-  new(this.other, this.pageKey);
-  final Info other;
-  final GlobalKey pageKey;
-}
-
 /// The state of the wide layout: the home, and what is open around it.
 class Deck extends ChangeNotifier {
   DeckView view = DeckView.feed;
   DeckPane? pane;
   final columns = <DeckColumn>[];
-
-  /// The conversations opened so far, to keep what is being written in each, and the one shown.
-  final conversations = <DeckConversation>[];
-  DeckConversation? conversation;
 
   /// A post is being dragged: it can become a column.
   bool dragging = false;
@@ -79,6 +67,9 @@ class Deck extends ChangeNotifier {
     _disposed = true;
     super.dispose();
   }
+
+  /// The column of the pages opened by a tap.
+  DeckColumn? get reusable => columns.where((c) => !c.persistent).firstOrNull;
 
   void show(DeckView v) {
     view = v;
@@ -190,28 +181,9 @@ class Deck extends ChangeNotifier {
     unawaited(_save());
   }
 
-  void openConversation(Info other, {GlobalKey? pageKey}) {
-    var c = conversations.where((c) => c.other.id == other.id).firstOrNull;
-    if (c == null || pageKey != null) {
-      c = DeckConversation(other, pageKey ?? GlobalKey());
-      conversations
-        ..removeWhere((old) => old.other.id == other.id)
-        ..add(c);
-    }
-    conversation = c;
-    view = DeckView.messages;
-    notifyListeners();
-  }
-
-  void closeConversation(DeckConversation c) {
-    conversations.remove(c);
-    if (conversation == c) conversation = null;
-    notifyListeners();
-  }
-
   /// Takes the pages open in the narrow layout.
   void adopt(List<SpecRoute<dynamic>> pages) {
-    final old = columns.where((c) => !c.persistent).firstOrNull;
+    final old = reusable;
     final column = DeckColumn(pages);
     if (old == null) {
       columns.add(column);
@@ -227,7 +199,7 @@ class Deck extends ChangeNotifier {
   /// Gives the pages of the column opened by a tap to the narrow layout. None if something that
   /// is not a page of its own is open in it (an edit): the column waits as it is.
   List<SpecRoute<dynamic>> release() {
-    final column = columns.where((c) => !c.persistent).firstOrNull;
+    final column = reusable;
     final pages = column?.routes.pages.toList() ?? const [];
     final specs = pages.whereType<SpecRoute<dynamic>>().toList();
     if (column == null || specs.isEmpty || specs.length != pages.length) return const [];

@@ -6,21 +6,17 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
 
 /// The conversations of the current user.
 class PmsPage extends StatefulWidget {
-  const new({super.key, this.selected, this.changes});
-
-  /// The id of the user of the conversation shown next to the list.
-  final int? selected;
-
-  /// Notifies when the conversation next to the list changes.
-  final Listenable? changes;
+  const new({super.key});
 
   @override
   State<PmsPage> createState() => _PmsPageState();
@@ -43,15 +39,7 @@ class _PmsPageState extends State<PmsPage> {
     _live = _center.events.where((e) => e.aboutPms).listen((_) => _load());
     _unread = _center.counts.pms;
     _center.addListener(_onCounts);
-    widget.changes?.addListener(_load);
-  }
-
-  @override
-  void didUpdateWidget(PmsPage old) {
-    super.didUpdateWidget(old);
-    if (old.changes == widget.changes) return;
-    old.changes?.removeListener(_load);
-    widget.changes?.addListener(_load);
+    conversationChanges.addListener(_load);
   }
 
   /// A conversation was read next to the list, or elsewhere.
@@ -65,7 +53,7 @@ class _PmsPageState extends State<PmsPage> {
   void dispose() {
     _live?.cancel();
     _center.removeListener(_onCounts);
-    widget.changes?.removeListener(_load);
+    conversationChanges.removeListener(_load);
     super.dispose();
   }
 
@@ -127,9 +115,6 @@ class _PmsPageState extends State<PmsPage> {
             final unread = c.unread;
             final mine = c.from.id == me;
             return ListTile(
-              selected: other.id == widget.selected,
-              selectedColor: scheme.onSurface,
-              selectedTileColor: scheme.primary.withValues(alpha: .12),
               leading: Avatar(info: other, size: 44),
               title: Row(
                 children: [
@@ -172,7 +157,7 @@ class _PmsPageState extends State<PmsPage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Messages')),
+      appBar: AppBar(title: const Text('Messages'), actions: columnActions(context)),
       floatingActionButton: FloatingActionButton(
         heroTag: 'new-pm',
         tooltip: 'New message',
