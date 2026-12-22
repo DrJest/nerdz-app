@@ -145,10 +145,13 @@ class _WideShellState extends State<WideShell> {
                       (DeckPane.messages, widget.pages.messages),
                       (DeckPane.me, widget.pages.me),
                     ])
-                      ColumnScope(
-                        deck: deck,
-                        pane: pane,
-                        child: _Nested(navigatorKey: _panes[pane]!, child: _Shared(page)),
+                      _MiddleClick(
+                        onHeader: () => deck.togglePane(null),
+                        child: ColumnScope(
+                          deck: deck,
+                          pane: pane,
+                          child: _Nested(navigatorKey: _panes[pane]!, child: _Shared(page)),
+                        ),
                       ),
                   ],
                 ),
@@ -173,6 +176,21 @@ class _Nested extends StatelessWidget {
       key: navigatorKey,
       onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => child),
     ),
+  );
+}
+
+/// Tells when the header of [child] (the bar on its top) is clicked with the middle button.
+class _MiddleClick extends StatelessWidget {
+  const new({required this.onHeader, required this.child});
+  final VoidCallback onHeader;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTertiaryTapUp: (d) {
+      if (d.localPosition.dy < kToolbarHeight) onHeader();
+    },
+    child: child,
   );
 }
 
@@ -490,11 +508,14 @@ class _Column extends StatelessWidget {
             child: ColumnScope(
               deck: deck,
               column: column,
-              child: ClipRect(
-                child: Navigator(
-                  key: column.navigator,
-                  observers: [column.routes],
-                  onGenerateInitialRoutes: (_, _) => column.initial,
+              child: _MiddleClick(
+                onHeader: () => unawaited(closeColumn(context, deck, column)),
+                child: ClipRect(
+                  child: Navigator(
+                    key: column.navigator,
+                    observers: [column.routes],
+                    onGenerateInitialRoutes: (_, _) => column.initial,
+                  ),
                 ),
               ),
             ),

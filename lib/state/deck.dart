@@ -280,6 +280,12 @@ class ColumnTitle extends StatelessWidget {
   }
 }
 
+/// Closes [column], after asking if the user is writing in it.
+Future<void> closeColumn(BuildContext context, Deck deck, DeckColumn column) async {
+  if (column.hasDraft && !await confirm(context, 'Discard what you are writing?', action: 'Discard')) return;
+  deck.close(column);
+}
+
 /// The buttons of the column (close) or of the pane (close) that shows a page, for its bar.
 /// None in the narrow layout.
 List<Widget> columnActions(BuildContext context) {
@@ -294,10 +300,7 @@ List<Widget> columnActions(BuildContext context) {
     IconButton(
       tooltip: 'Close column',
       icon: const Icon(Icons.close),
-      onPressed: () async {
-        if (column.hasDraft && !await confirm(context, 'Discard what you are writing?', action: 'Discard')) return;
-        deck.close(column);
-      },
+      onPressed: () => closeColumn(context, deck, column),
     ),
   ];
 }

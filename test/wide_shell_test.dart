@@ -16,6 +16,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/feed_page.dart';
 import 'package:nerdz/ui/login_page.dart';
+import 'package:nerdz/ui/notifications_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/profile_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
@@ -829,4 +830,33 @@ void main() {
     // the user is resizing: the window does not change size by itself
     expect(grown, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a middle click on the header closes a column or a pane', (tester) async {
+    await _start(tester);
+    Future<void> middle(Offset at) async {
+      await tester.tapAt(at, buttons: kTertiaryButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    await _tap(tester, find.text('text of post 9'));
+    final header = tester.getTopLeft(_column(9)) + const Offset(60, 28);
+    // not on what is below the header
+    await middle(header + const Offset(0, 200));
+    expect(_column(9), findsOneWidget);
+    await tester.enterText(find.descendant(of: _column(9), matching: find.byType(TextField)), 'a draft');
+    await middle(header);
+    await _tap(tester, find.text('Cancel'));
+    expect(_column(9), findsOneWidget);
+    await middle(header);
+    await _tap(tester, find.text('Discard'));
+    expect(_posts, findsNothing);
+
+    await _tap(tester, _button('Notifications'));
+    final pane = find.byType(NotificationsPage);
+    await middle(tester.getTopLeft(pane) + const Offset(60, 28));
+    expect(pane.hitTestable(), findsNothing);
+    // the home has nothing to close
+    await middle(tester.getTopLeft(find.byType(FeedPage)) + const Offset(60, 28));
+    expect(find.byType(FeedPage), findsOneWidget);
+  });
 }
