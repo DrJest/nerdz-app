@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Colours of the Nerdz Minimal template (tpl/1), dark by default like the website.
@@ -46,6 +47,28 @@ class NerdzColors extends ThemeExtension<NerdzColors> {
   @override
   NerdzColors lerp(ThemeExtension<NerdzColors>? other, double t) => t < .5 ? this : (other as NerdzColors? ?? this);
 }
+
+/// The font of the code. On Linux the first of these that is installed: what the engine takes for
+/// "monospace" there is not the font set in the desktop, and can be a bad one.
+TextStyle get monospace => defaultTargetPlatform == TargetPlatform.linux
+    ? const TextStyle(
+        fontFamily: 'Noto Sans Mono',
+        fontFamilyFallback: [
+          'DejaVu Sans Mono',
+          'Roboto Mono',
+          'Cascadia Code',
+          'Cascadia Mono',
+          'JetBrains Mono',
+          'Source Code Pro',
+          'Hack',
+          'Fira Code',
+          'Adwaita Mono',
+          'Ubuntu Mono',
+          'Liberation Mono',
+          'monospace',
+        ],
+      )
+    : const TextStyle(fontFamily: 'monospace');
 
 extension NerdzTheme on BuildContext {
   NerdzColors get nc => Theme.of(this).extension<NerdzColors>()!;

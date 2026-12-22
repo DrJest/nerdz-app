@@ -7,6 +7,7 @@ import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/bbcode_editor.dart';
 import 'package:nerdz/widgets/media_upload.dart';
+import 'package:nerdz/widgets/reply_field.dart';
 import 'package:provider/provider.dart';
 
 enum _Mode { newPost, editPost, editComment }
@@ -137,7 +138,7 @@ class _ComposerPageState extends State<ComposerPage> with AutomaticKeepAliveClie
 
   Future<void> _send() async {
     final text = _text.text.trim();
-    if (text.isEmpty || uploadsPending(context, text)) return;
+    if (text.isEmpty || _sending || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     final api = context.read<NerdzApi>();
     try {
@@ -181,7 +182,10 @@ class _ComposerPageState extends State<ComposerPage> with AutomaticKeepAliveClie
         child: ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            BBCodeEditor(controller: _text, autofocus: true, minLines: 8),
+            SubmitShortcut(
+              onSubmit: _send,
+              child: BBCodeEditor(controller: _text, autofocus: true, minLines: 8),
+            ),
             if (widget._mode == _Mode.newPost && (_languages.length > 1 || _newsAllowed))
               Padding(padding: const EdgeInsets.only(top: 8), child: _options()),
             const SizedBox(height: 8),
@@ -235,7 +239,10 @@ class _ComposerPageState extends State<ComposerPage> with AutomaticKeepAliveClie
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          BBCodeEditor(controller: _text, minLines: 2),
+          SubmitShortcut(
+            onSubmit: _send,
+            child: BBCodeEditor(controller: _text, minLines: 2),
+          ),
           const SizedBox(height: 8),
           Row(
             children: [

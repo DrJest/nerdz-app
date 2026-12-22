@@ -286,7 +286,7 @@ class _Builder {
         spans.add(
           TextSpan(
             text: n.text,
-            style: style.copyWith(fontFamily: 'monospace', backgroundColor: context.nc.quoteBg),
+            style: style.merge(monospace).copyWith(backgroundColor: context.nc.quoteBg),
           ),
         );
       } else if (n is BBTag) {
@@ -479,7 +479,7 @@ class _Builder {
   }
 }
 
-TextStyle _texFallback(TextStyle style) => style.copyWith(fontFamily: 'monospace', fontStyle: FontStyle.italic);
+TextStyle _texFallback(TextStyle style) => style.merge(monospace).copyWith(fontStyle: FontStyle.italic);
 
 /// A display formula, `[math]…[/math]`: centered on its own line, scrolling when it is wider.
 class _DisplayMath extends StatelessWidget {
@@ -643,12 +643,12 @@ class _Code extends StatelessWidget {
         language: language.isEmpty ? 'plaintext' : language,
         theme: theme,
         padding: const EdgeInsets.all(10),
-        textStyle: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.35),
+        textStyle: monospace.copyWith(fontSize: 13, height: 1.35),
       );
     } on Object catch (_) {
       body = Padding(
         padding: const EdgeInsets.all(10),
-        child: Text(trimmed, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+        child: Text(trimmed, style: monospace.copyWith(fontSize: 13)),
       );
     }
     return Container(

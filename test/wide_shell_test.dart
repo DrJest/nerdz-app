@@ -180,6 +180,12 @@ class _FakeApi extends NerdzApi {
   }
 
   @override
+  Future<Post> newPost(BoardType type, int board, String message, {String? lang, bool news = false}) async {
+    sent.add('post on ${type.name} $board: $message');
+    return _post(40 + sent.length);
+  }
+
+  @override
   Future<void> deleteConversation(int other) async {}
 
   @override
@@ -859,4 +865,32 @@ void main() {
     await middle(tester.getTopLeft(find.byType(FeedPage)) + const Offset(60, 28));
     expect(find.byType(FeedPage), findsOneWidget);
   });
+
+  for (final platform in TargetPlatform.values) {
+    testWidgets('ctrl+enter posts, once', (tester) async {
+      final api = await _start(tester);
+      Future<void> ctrlEnter() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      final home = find.descendant(of: find.byType(FeedPage), matching: find.byType(TextField)).first;
+      await tester.enterText(home, 'from the home');
+      await ctrlEnter();
+      expect(api.sent, ['post on user 1: from the home']);
+      expect(tester.widget<TextField>(home).controller!.text, isEmpty);
+      // on the board of a user
+      openUser(tester.element(_card(9)), 2);
+      await tester.pumpAndSettle();
+      final profile = find.byType(ProfilePage);
+      await _tap(tester, find.descendant(of: profile, matching: find.byType(FloatingActionButton)));
+      await tester.enterText(find.byType(TextField).last, 'on a board');
+      await ctrlEnter();
+      expect(api.sent.skip(1), ['post on user 2: on a board']);
+      expect(profile, findsOneWidget);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 }
