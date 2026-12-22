@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -23,6 +24,7 @@ import 'package:nerdz/ui/search_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/ui/shell.dart';
 import 'package:nerdz/widgets/logo.dart';
+import 'package:nerdz/widgets/page_keys.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,6 +59,7 @@ class _FakeApi extends NerdzApi {
   final sent = <String>[];
   final read = <String>[];
   bool manyComments = false;
+  bool manyMessages = false;
 
   /// Written by the tests, by pid.
   final written = <int, List<Comment>>{};
@@ -169,9 +172,11 @@ class _FakeApi extends NerdzApi {
   Future<List<Pm>> conversation(int other, {int? older, int n = 30}) async {
     read.add(_names[other]!);
     return [
-      for (final mine in [false, true])
+      for (final (i, mine) in [
+        for (var i = 0; i < (manyMessages ? 15 : 1); i++) ...[false, true],
+      ].indexed)
         Pm.fromJson({
-          'pmid': mine ? 2 : 1,
+          'pmid': i + 1,
           'from': mine ? _info(1, 'tester') : _info(other, _names[other]!),
           'to': mine ? _info(other, _names[other]!) : _info(1, 'tester'),
           'message': '${mine ? 'to' : 'from'} ${_names[other]}',
@@ -249,6 +254,7 @@ Future<_FakeApi> _start(WidgetTester tester, {Size size = _wide}) async {
         navigatorObservers: [rootRoutes],
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.dark),
+        builder: (_, child) => PageKeys(child: child!),
         home: const Shell(),
       ),
     ),
@@ -1207,5 +1213,131 @@ void main() {
     await open();
     expect(window, findsNothing);
     expect(rootRoutes.pages, hasLength(pages + 1));
+  });
+
+  group('the keys that scroll', () {
+    ScrollPosition list(WidgetTester tester, Finder page) => tester
+        .stateList<ScrollableState>(find.descendant(of: page, matching: find.byType(Scrollable)))
+        .firstWhere((s) => s.widget.axis == Axis.vertical && s.position.maxScrollExtent > 100)
+        .position;
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('scroll the list under the mouse, by a page', (tester) async {
+      final api = await _start(tester, size: const Size(1500, 500));
+      api.manyComments = true;
+      await _tap(tester, find.text('text of post 9'));
+      final (home, thread) = (list(tester, find.byType(FeedPage)), list(tester, _posts));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(find.byType(FeedPage)));
+      await mouse.moveBy(const Offset(1, 1));
+      await press(tester, LogicalKeyboardKey.pageDown);
+      final page = home.viewportDimension - 40;
+      expect(home.pixels, page);
+      expect(thread.pixels, 0);
+      // the header of a column is of its list
+      await mouse.moveTo(tester.getTopLeft(_posts) + const Offset(60, 20));
+      await press(tester, LogicalKeyboardKey.pageDown);
+      expect(home.pixels, page);
+      expect(thread.pixels, thread.viewportDimension - 40);
+      await press(tester, LogicalKeyboardKey.pageUp);
+      expect(thread.pixels, 0);
+      // two quick ones are two pages
+      await mouse.moveTo(tester.getCenter(find.byType(FeedPage)));
+      await press(tester, LogicalKeyboardKey.pageUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await press(tester, LogicalKeyboardKey.pageDown);
+      expect(home.pixels, 2 * page);
+      // the mouse is there, but the user writes in the column
+      await _tap(tester, find.descendant(of: _posts, matching: find.byType(TextField)));
+      await press(tester, LogicalKeyboardKey.pageDown);
+      expect(home.pixels, 2 * page);
+      expect(thread.pixels, greaterThan(0));
+    });
+
+    testWidgets('work without a mouse, and not behind a dialog', (tester) async {
+      await _start(tester, size: _narrow);
+      final home = list(tester, find.byType(FeedPage));
+      await press(tester, LogicalKeyboardKey.pageDown);
+      final page = home.viewportDimension - 40;
+      expect(home.pixels, min(page, home.maxScrollExtent));
+      final before = home.pixels;
+      showDialog<void>(context: tester.element(find.byType(FeedPage)), builder: (_) => const AlertDialog());
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.pageUp);
+      expect(home.pixels, before);
+    });
+
+    testWidgets('the arrows scroll by a click of the wheel', (tester) async {
+      final api = await _start(tester, size: const Size(1500, 500));
+      api.manyComments = true;
+      await _tap(tester, find.text('text of post 9'));
+      final (home, thread) = (list(tester, find.byType(FeedPage)), list(tester, _posts));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(_posts));
+      await mouse.moveBy(const Offset(1, 1));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(thread.pixels, 53);
+      // kept down
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(thread.pixels, 5 * 53);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(thread.pixels, 4 * 53);
+      expect(home.pixels, 0);
+
+      // in a field they move the cursor
+      final field = find.descendant(of: _posts, matching: find.byType(TextField));
+      await tester.enterText(field, 'one\ntwo');
+      await tester.pumpAndSettle();
+      final before = thread.pixels;
+      final text = tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText)));
+      expect(text.controller.selection.baseOffset, 7);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(text.controller.selection.baseOffset, 3);
+      expect(thread.pixels, before);
+    });
+
+    testWidgets('the arrows choose in the menu of a column', (tester) async {
+      final api = await _start(tester, size: const Size(1500, 500));
+      api.manyComments = true;
+      await _tap(tester, find.text('text of post 9'));
+      final thread = list(tester, _posts);
+      final menu = find.descendant(of: _posts, matching: find.byIcon(Icons.more_horiz)).first;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(menu));
+      await mouse.moveBy(const Offset(1, 1));
+      await _tap(tester, menu);
+      final items = find.byWidgetPredicate((w) => w is PopupMenuItem);
+      expect(items, findsWidgets);
+      final focus = FocusManager.instance.primaryFocus;
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(thread.pixels, 0);
+      expect(FocusManager.instance.primaryFocus, isNot(focus));
+    });
+
+    testWidgets('go the right way in a conversation', (tester) async {
+      final api = await _start(tester, size: const Size(1500, 500));
+      api.manyMessages = true;
+      await _tap(tester, _button('Messages'));
+      await _tap(tester, find.text('last of ada'));
+      final chat = find.byType(ConversationPage);
+      await _tap(tester, find.descendant(of: chat, matching: find.byType(TextField)));
+      final messages = list(tester, chat);
+      expect(messages.pixels, 0);
+      await press(tester, LogicalKeyboardKey.pageUp);
+      expect(messages.pixels, greaterThan(100));
+      await press(tester, LogicalKeyboardKey.pageDown);
+      expect(messages.pixels, 0);
+    });
   });
 }

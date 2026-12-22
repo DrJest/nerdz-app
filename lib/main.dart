@@ -8,6 +8,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/login_page.dart';
 import 'package:nerdz/ui/shell.dart';
+import 'package:nerdz/widgets/page_keys.dart';
 import 'package:nerdz/widgets/primary_selection.dart';
 import 'package:nerdz/widgets/restart_bar.dart';
 import 'package:nerdz/widgets/title_bar.dart';
@@ -49,7 +50,9 @@ class NerdzApp extends StatelessWidget {
       darkTheme: buildTheme(Brightness.dark),
       themeMode: app.themeMode,
       builder: (_, child) => TitleBarTheme(
-        child: RestartBar(child: PrimarySelection(child: child!)),
+        child: RestartBar(
+          child: PrimarySelection(child: PageKeys(child: child!)),
+        ),
       ),
       home: switch (app.status) {
         SessionStatus.starting => const Scaffold(body: Center(child: CircularProgressIndicator())),
