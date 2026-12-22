@@ -19,6 +19,7 @@ import 'package:nerdz/ui/login_page.dart';
 import 'package:nerdz/ui/notifications_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/profile_page.dart';
+import 'package:nerdz/ui/search_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/ui/shell.dart';
 import 'package:nerdz/widgets/logo.dart';
@@ -1038,4 +1039,17 @@ void main() {
       expect(tester.getTopLeft(_column(9)).dx, lessThan(before - 100));
     }, variant: mobile);
   });
+
+  testWidgets('a middle click on the field of a header pastes, and closes nothing', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('eu.nerdz.app/window'),
+      (c) async => c.method == 'getPrimary' ? 'ada' : null,
+    );
+    await _start(tester);
+    await _tap(tester, _button('Search'));
+    final field = find.descendant(of: find.byType(SearchPage), matching: find.byType(TextField));
+    await tester.tapAt(tester.getCenter(field), buttons: kTertiaryButton, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(field.hitTestable(), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }

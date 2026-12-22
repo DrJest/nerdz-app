@@ -10,6 +10,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
+import 'package:nerdz/widgets/primary_selection.dart';
 import 'package:nerdz/widgets/title_bar.dart';
 import 'package:provider/provider.dart';
 
@@ -188,7 +189,10 @@ class _MiddleClick extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
     onTertiaryTapUp: (d) {
-      if (d.localPosition.dy < kToolbarHeight) onHeader();
+      // a text field of the header pastes instead
+      if (d.localPosition.dy < kToolbarHeight && pasteTarget(d.globalPosition, View.of(context).viewId) == null) {
+        onHeader();
+      }
     },
     child: child,
   );

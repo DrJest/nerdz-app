@@ -42,6 +42,7 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
   - Persistent columns come back at the next start.
   - A click with the middle button on the header of a column, or of a pane, closes it.
   - Search, notifications, messages and the user's section open in a temporary pane on the left; the settings cover the columns and leave them as they were.
+- **Primary selection** on Linux: the text selected in the messages and in the text fields, and the middle button to paste it in a field.
 - **Bookmarks**, followed projects, log out.
 - **Badges** for unread notifications and messages.
 

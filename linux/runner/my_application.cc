@@ -145,6 +145,24 @@ static void set_titlebar_dark(MyApplication* self, gboolean dark) {
 }
 
 // Handles the calls of lib/widgets/title_bar.dart.
+// The text that a click with the middle button pastes.
+static GtkClipboard* primary_selection() {
+  return gtk_clipboard_get(GDK_SELECTION_PRIMARY);
+}
+
+// Answers the call that asked for the primary selection. Another app gives the
+// text, so it takes a while.
+static void primary_text_cb(GtkClipboard* clipboard, const gchar* text,
+                            gpointer user_data) {
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(user_data);
+  g_autoptr(FlValue) result =
+      text != nullptr ? fl_value_new_string(text) : fl_value_new_null();
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond_success(call, result, &error)) {
+    g_warning("Failed to respond: %s", error->message);
+  }
+}
+
 static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
                            gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
@@ -160,6 +178,14 @@ static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
              fl_value_get_type(args) == FL_VALUE_TYPE_INT) {
     grow_window(self, static_cast<gint>(fl_value_get_int(args)));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(name, "setPrimary") == 0 &&
+             fl_value_get_type(args) == FL_VALUE_TYPE_STRING) {
+    gtk_clipboard_set_text(primary_selection(), fl_value_get_string(args), -1);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(name, "getPrimary") == 0) {
+    gtk_clipboard_request_text(primary_selection(), primary_text_cb,
+                               g_object_ref(call));
+    return;
   } else if (g_strcmp0(name, "getSystemTitleBar") == 0) {
     g_autoptr(FlValue) result = fl_value_new_bool(uses_system_titlebar());
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));

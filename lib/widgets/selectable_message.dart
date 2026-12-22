@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/primary_selection.dart';
 
 /// The text of a message, that can be selected. A drag of the mouse on it selects, so it does not
 /// move the post it is in ([startedOn]).
@@ -78,8 +79,9 @@ class _SelectableMessageState extends State<SelectableMessage> {
     if (_down case final down? when (e.position - down).distance > computePanSlop(e.kind, null)) _down = null;
   }
 
-  /// The area took the click: no link did.
+  /// The area took the click, or the drag: no link did.
   void _onDone() {
+    unawaited(setPrimarySelection(_selected));
     final click = _down != null && _selected.isEmpty;
     _down = null;
     if (click) widget.onTap?.call();
