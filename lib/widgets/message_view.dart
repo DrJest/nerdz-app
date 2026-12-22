@@ -1,25 +1,40 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:highlight/highlight.dart' show Node, highlight;
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/bbcode/markdown.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
 
 /// Renders a NERDZ message (BBCode, HTML-escaped as stored) as widgets.
 class MessageView extends StatefulWidget {
-  const new(this.message, {super.key, this.style, this.collapsedHeight});
+  const new(
+    this.message, {
+    super.key,
+    this.style,
+    this.collapsedHeight,
+    this.selectable = false,
+    this.onTap,
+    this.selectionActions = const {},
+  });
 
   final String message;
   final TextStyle? style;
 
   /// Long messages are cut at this height with a "Show more" button. Null: never.
   final double? collapsedHeight;
+
+  /// The text can be selected. [onTap] and [selectionActions] are the ones of [SelectableMessage].
+  final bool selectable;
+  final VoidCallback? onTap;
+  final Map<String, VoidCallback> selectionActions;
 
   @override
   State<MessageView> createState() => _MessageViewState();
@@ -60,7 +75,10 @@ class _MessageViewState extends State<MessageView> {
     _disposeRecognizers();
     final base = widget.style ?? Theme.of(context).textTheme.bodyMedium!.copyWith(height: 1.4);
     final builder = _Builder(context, _recognizers, base)..walk(_nodes, base);
-    final content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: builder.finish());
+    Widget content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: builder.finish());
+    if (widget.selectable) {
+      content = SelectableMessage(onTap: widget.onTap, actions: widget.selectionActions, child: content);
+    }
     final limit = widget.collapsedHeight;
     if (limit == null || _expanded) return content;
     return LayoutBuilder(
@@ -92,6 +110,17 @@ class _CollapsibleState extends State<_Collapsible> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
 
+  /// Not a scroll view: selecting text down to its edge would scroll it.
+  static Widget _cut(Widget child) => ClipRect(
+    child: OverflowBox(
+      minHeight: 0,
+      maxHeight: double.infinity,
+      alignment: Alignment.topCenter,
+      fit: OverflowBoxFit.deferToChild,
+      child: child,
+    ),
+  );
+
   void _measure() {
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
     if (!mounted || box == null) return;
@@ -105,7 +134,7 @@ class _CollapsibleState extends State<_Collapsible> {
     if (!_overflows) {
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: widget.maxHeight + 40),
-        child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: inner),
+        child: _cut(inner),
       );
     }
     final bg = Theme.of(context).cardTheme.color ?? Theme.of(context).colorScheme.surface;
@@ -116,7 +145,7 @@ class _CollapsibleState extends State<_Collapsible> {
           children: [
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: widget.maxHeight),
-              child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: inner),
+              child: _cut(inner),
             ),
             Positioned(
               left: 0,
@@ -623,6 +652,16 @@ const _langAliases = {
   'text': 'plaintext',
 };
 
+/// The colours of the code. Not the widget of flutter_highlight: its text can't be selected.
+List<TextSpan> _highlighted(List<Node> nodes, Map<String, TextStyle> theme) => [
+  for (final n in nodes)
+    TextSpan(
+      text: n.value,
+      style: theme[n.className],
+      children: n.children == null ? null : _highlighted(n.children!, theme),
+    ),
+];
+
 class _Code extends StatelessWidget {
   const new({required this.code, required this.lang});
   final String code;
@@ -633,24 +672,22 @@ class _Code extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final nc = context.nc;
     final language = _langAliases[lang.toLowerCase()] ?? lang.toLowerCase();
-    final theme = Map<String, TextStyle>.from(dark ? atomOneDarkTheme : atomOneLightTheme);
-    theme['root'] = (theme['root'] ?? const TextStyle()).copyWith(backgroundColor: Colors.transparent);
+    final theme = dark ? atomOneDarkTheme : atomOneLightTheme;
     final trimmed = code.replaceAll(RegExp(r'^\n+|\s+$'), '');
-    Widget body;
+    List<TextSpan> spans;
     try {
-      body = HighlightView(
-        trimmed,
-        language: language.isEmpty ? 'plaintext' : language,
-        theme: theme,
-        padding: const EdgeInsets.all(10),
-        textStyle: monospace.copyWith(fontSize: 13, height: 1.35),
-      );
+      final source = trimmed.replaceAll('\t', ' ' * 8);
+      spans = _highlighted(highlight.parse(source, language: language.isEmpty ? 'plaintext' : language).nodes!, theme);
     } on Object catch (_) {
-      body = Padding(
-        padding: const EdgeInsets.all(10),
-        child: Text(trimmed, style: monospace.copyWith(fontSize: 13)),
-      );
+      spans = [TextSpan(text: trimmed)];
     }
+    final body = Padding(
+      padding: const EdgeInsets.all(10),
+      child: Text.rich(
+        TextSpan(children: spans),
+        style: monospace.copyWith(fontSize: 13, height: 1.35, color: theme['root']?.color),
+      ),
+    );
     return Container(
       decoration: BoxDecoration(
         color: nc.codeBg,
@@ -660,22 +697,24 @@ class _Code extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const SizedBox(width: 10),
-              Text(lang.isEmpty ? 'code' : lang, style: TextStyle(color: nc.muted, fontSize: 12)),
-              const Spacer(),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Copy',
-                iconSize: 16,
-                icon: const Icon(Icons.copy),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: trimmed));
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copied')));
-                },
-              ),
-            ],
+          SelectionContainer.disabled(
+            child: Row(
+              children: [
+                const SizedBox(width: 10),
+                Text(lang.isEmpty ? 'code' : lang, style: TextStyle(color: nc.muted, fontSize: 12)),
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Copy',
+                  iconSize: 16,
+                  icon: const Icon(Icons.copy),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: trimmed));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copied')));
+                  },
+                ),
+              ],
+            ),
           ),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: body),
         ],
@@ -717,9 +756,11 @@ class _SpoilerState extends State<_Spoiler> {
                   Icon(_open ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: nc.muted),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      widget.label,
-                      style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600),
+                    child: SelectionContainer.disabled(
+                      child: Text(
+                        widget.label,
+                        style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ),
                 ],

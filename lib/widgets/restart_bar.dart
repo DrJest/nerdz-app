@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/nav.dart';
@@ -45,11 +44,7 @@ class RestartBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = switch (defaultTargetPlatform) {
-      TargetPlatform.linux || TargetPlatform.macOS || TargetPlatform.windows => true,
-      _ => false,
-    };
-    if (!desktop) return child;
+    if (!isDesktop) return child;
     return Column(
       children: [
         Expanded(child: child),

@@ -16,6 +16,7 @@ import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_drag.dart';
 import 'package:nerdz/widgets/post_extras.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -348,20 +349,31 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
       ],
     );
 
-    final body = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 8, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: MessageView(post.message, collapsedHeight: widget.full ? null : 360),
-          ),
-          const SizedBox(height: 4),
-          actions,
-        ],
+    final body = ContextMenu(
+      icons: true,
+      items: _menuItems,
+      onSelected: _menu,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: MessageView(
+                post.message,
+                collapsedHeight: widget.full ? null : 360,
+                // in the lists a long press of the finger drags the post
+                selectable: widget.full || isDesktop,
+                onTap: widget.full ? null : () => openPost(context, post),
+              ),
+            ),
+            const SizedBox(height: 4),
+            actions,
+          ],
+        ),
       ),
     );
 
@@ -381,65 +393,65 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
     );
   }
 
-  Widget _overflow() {
-    return PopupMenuButton<String>(
-      tooltip: 'More',
-      icon: Icon(Icons.more_horiz, color: context.nc.muted),
-      onSelected: _menu,
-      itemBuilder: (_) => [
-        const PopupMenuItem(
-          value: 'copy',
-          child: ListTile(leading: Icon(Icons.link), title: Text('Copy link')),
+  Widget _overflow() => PopupMenuButton<String>(
+    tooltip: 'More',
+    icon: Icon(Icons.more_horiz, color: context.nc.muted),
+    onSelected: _menu,
+    itemBuilder: (_) => _menuItems(),
+  );
+
+  List<PopupMenuEntry<String>> _menuItems() => [
+    const PopupMenuItem(
+      value: 'copy',
+      child: ListTile(leading: Icon(Icons.link), title: Text('Copy link')),
+    ),
+    const PopupMenuItem(
+      value: 'browser',
+      child: ListTile(leading: Icon(Icons.open_in_browser), title: Text('Open in browser')),
+    ),
+    PopupMenuItem(
+      value: 'lurk',
+      child: ListTile(
+        leading: Icon(post.lurked ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+        title: Text(post.lurked ? 'Stop lurking' : 'Lurk (follow comments)'),
+      ),
+    ),
+    PopupMenuItem(
+      value: 'lock',
+      child: ListTile(
+        leading: Icon(post.locked ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+        title: Text(post.locked ? 'Enable notifications' : 'Disable notifications'),
+      ),
+    ),
+    if (post.canEdit)
+      const PopupMenuItem(
+        value: 'edit',
+        child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit')),
+      ),
+    if (post.canDelete)
+      PopupMenuItem(
+        value: 'close',
+        child: ListTile(
+          leading: Icon(post.closed ? Icons.lock_open_outlined : Icons.lock_outline),
+          title: Text(post.closed ? 'Reopen comments' : 'Close comments'),
         ),
-        const PopupMenuItem(
-          value: 'browser',
-          child: ListTile(leading: Icon(Icons.open_in_browser), title: Text('Open in browser')),
-        ),
-        PopupMenuItem(
-          value: 'lurk',
-          child: ListTile(
-            leading: Icon(post.lurked ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-            title: Text(post.lurked ? 'Stop lurking' : 'Lurk (follow comments)'),
-          ),
-        ),
-        PopupMenuItem(
-          value: 'lock',
-          child: ListTile(
-            leading: Icon(post.locked ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
-            title: Text(post.locked ? 'Enable notifications' : 'Disable notifications'),
-          ),
-        ),
-        if (post.canEdit)
-          const PopupMenuItem(
-            value: 'edit',
-            child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit')),
-          ),
-        if (post.canDelete)
-          PopupMenuItem(
-            value: 'close',
-            child: ListTile(
-              leading: Icon(post.closed ? Icons.lock_open_outlined : Icons.lock_outline),
-              title: Text(post.closed ? 'Reopen comments' : 'Close comments'),
-            ),
-          ),
-        if (post.revisions > 0)
-          const PopupMenuItem(
-            value: 'history',
-            child: ListTile(leading: Icon(Icons.history), title: Text('Edit history')),
-          ),
-        if (post.canDelete)
-          const PopupMenuItem(
-            value: 'delete',
-            child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete')),
-          ),
-        if (post.from.id != context.read<AppState>().myId)
-          const PopupMenuItem(
-            value: 'report',
-            child: ListTile(leading: Icon(Icons.flag_outlined), title: Text('Report')),
-          ),
-      ],
-    );
-  }
+      ),
+    if (post.revisions > 0)
+      const PopupMenuItem(
+        value: 'history',
+        child: ListTile(leading: Icon(Icons.history), title: Text('Edit history')),
+      ),
+    if (post.canDelete)
+      const PopupMenuItem(
+        value: 'delete',
+        child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete')),
+      ),
+    if (post.from.id != context.read<AppState>().myId)
+      const PopupMenuItem(
+        value: 'report',
+        child: ListTile(leading: Icon(Icons.flag_outlined), title: Text('Report')),
+      ),
+  ];
 }
 
 class _VoteButton extends StatelessWidget {

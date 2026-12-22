@@ -4,9 +4,10 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
 
 /// Makes a post draggable to a new column, in the wide layout: with the mouse at once, with a
-/// finger after a long press, since a swipe scrolls.
+/// finger after a long press, since a swipe scrolls. The mouse selects the text, where it can be.
 class PostDrag extends StatelessWidget {
   const new({super.key, required this.post, required this.child});
   final Post post;
@@ -49,11 +50,17 @@ class _MouseDrag extends Draggable<Post> {
   }) : super(dragAnchorStrategy: pointerDragAnchorStrategy, rootOverlay: true);
 
   @override
-  MultiDragGestureRecognizer createRecognizer(GestureMultiDragStartCallback onStart) =>
-      ImmediateMultiDragGestureRecognizer(
-        supportedDevices: const {PointerDeviceKind.mouse},
-        allowedButtonsFilter: (buttons) => buttons == kPrimaryButton,
-      )..onStart = onStart;
+  MultiDragGestureRecognizer createRecognizer(GestureMultiDragStartCallback onStart) => _MouseDragRecognizer(
+    supportedDevices: const {PointerDeviceKind.mouse},
+    allowedButtonsFilter: (buttons) => buttons == kPrimaryButton,
+  )..onStart = onStart;
+}
+
+class _MouseDragRecognizer extends ImmediateMultiDragGestureRecognizer {
+  new({super.supportedDevices, super.allowedButtonsFilter});
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) => !SelectableMessage.startedOn(event) && super.isPointerAllowed(event);
 }
 
 class _TouchDrag extends LongPressDraggable<Post> {

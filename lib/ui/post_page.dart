@@ -20,6 +20,7 @@ import 'package:nerdz/widgets/post_card.dart';
 import 'package:nerdz/widgets/post_extras.dart';
 import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:provider/provider.dart';
 
 /// A page that can scroll to the comment a notification is about.
@@ -628,112 +629,117 @@ class _CommentTile extends StatelessWidget {
     final nc = context.nc;
     final c = comment;
     final scheme = Theme.of(context).colorScheme;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 600),
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      padding: const EdgeInsets.fromLTRB(10, 8, 2, 2),
-      decoration: BoxDecoration(
-        // the comment a notification led to stands out for a moment
-        color: highlight ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.12), scheme.surface) : scheme.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: highlight ? scheme.primary : nc.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Avatar(info: c.from, size: 32, onTap: () => openUser(context, c.from.id)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => openUser(context, c.from.id),
-                      child: Text(c.from.username, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    ),
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: fullTime(c.time),
-                      child: Text(shortTime(c.time), style: TextStyle(color: nc.muted, fontSize: 12)),
-                    ),
-                    if (c.revisions > 0) ...[
+    return ContextMenu(
+      items: () => _menuItems(context),
+      onSelected: onMenu,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 600),
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        padding: const EdgeInsets.fromLTRB(10, 8, 2, 2),
+        decoration: BoxDecoration(
+          // the comment a notification led to stands out for a moment
+          color: highlight ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.12), scheme.surface) : scheme.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: highlight ? scheme.primary : nc.border),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Avatar(info: c.from, size: 32, onTap: () => openUser(context, c.from.id)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => openUser(context, c.from.id),
+                        child: Text(c.from.username, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
                       const SizedBox(width: 6),
-                      InkWell(
-                        onTap: () => onMenu('history'),
-                        child: Text(
-                          'edited',
-                          style: TextStyle(color: nc.muted, fontSize: 12, decoration: TextDecoration.underline),
+                      Tooltip(
+                        message: fullTime(c.time),
+                        child: Text(shortTime(c.time), style: TextStyle(color: nc.muted, fontSize: 12)),
+                      ),
+                      if (c.revisions > 0) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () => onMenu('history'),
+                          child: Text(
+                            'edited',
+                            style: TextStyle(color: nc.muted, fontSize: 12, decoration: TextDecoration.underline),
+                          ),
+                        ),
+                      ],
+                      if (muted) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: "Muted: this user's comments here don't notify you",
+                          child: Icon(Icons.notifications_off_outlined, size: 13, color: nc.muted),
+                        ),
+                      ],
+                      const Spacer(),
+                      SizedBox(
+                        height: 28,
+                        child: PopupMenuButton<String>(
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          tooltip: 'More',
+                          icon: Icon(Icons.more_horiz, color: nc.muted),
+                          onSelected: onMenu,
+                          itemBuilder: (_) => _menuItems(context),
                         ),
                       ),
                     ],
-                    if (muted) ...[
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: "Muted: this user's comments here don't notify you",
-                        child: Icon(Icons.notifications_off_outlined, size: 13, color: nc.muted),
-                      ),
-                    ],
-                    const Spacer(),
-                    SizedBox(
-                      height: 28,
-                      child: PopupMenuButton<String>(
-                        padding: EdgeInsets.zero,
-                        iconSize: 18,
-                        tooltip: 'More',
-                        icon: Icon(Icons.more_horiz, color: nc.muted),
-                        onSelected: onMenu,
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'quote', child: Text('Quote')),
-                          if (c.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                          if (c.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                          const PopupMenuItem(value: 'votes', child: Text('Who voted')),
-                          if (c.revisions > 0) const PopupMenuItem(value: 'history', child: Text('Edit history')),
-                          if (c.from.id != context.read<AppState>().myId) ...[
-                            PopupMenuItem(
-                              value: 'mute',
-                              child: Text(
-                                muted
-                                    ? "Notify me of ${c.from.username}'s comments"
-                                    : 'Mute ${c.from.username} on this post',
-                              ),
+                  ),
+                  MessageView(c.message, selectable: true),
+                  Row(
+                    children: [
+                      _small(context, Icons.arrow_upward, c.vote == 1, nc.good, () => onVote(1)),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => onMenu('votes'),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                          child: Text(
+                            '${c.rate}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.rate > 0 ? nc.good : (c.rate < 0 ? nc.bad : nc.muted),
                             ),
-                            const PopupMenuItem(value: 'report', child: Text('Report')),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                MessageView(c.message),
-                Row(
-                  children: [
-                    _small(context, Icons.arrow_upward, c.vote == 1, nc.good, () => onVote(1)),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => onMenu('votes'),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                        child: Text(
-                          '${c.rate}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: c.rate > 0 ? nc.good : (c.rate < 0 ? nc.bad : nc.muted),
                           ),
                         ),
                       ),
-                    ),
-                    _small(context, Icons.arrow_downward, c.vote == -1, nc.bad, () => onVote(-1)),
-                  ],
-                ),
-              ],
+                      _small(context, Icons.arrow_downward, c.vote == -1, nc.bad, () => onVote(-1)),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+  }
+
+  List<PopupMenuEntry<String>> _menuItems(BuildContext context) {
+    final c = comment;
+    return [
+      const PopupMenuItem(value: 'quote', child: Text('Quote')),
+      if (c.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
+      if (c.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+      const PopupMenuItem(value: 'votes', child: Text('Who voted')),
+      if (c.revisions > 0) const PopupMenuItem(value: 'history', child: Text('Edit history')),
+      if (c.from.id != context.read<AppState>().myId) ...[
+        PopupMenuItem(
+          value: 'mute',
+          child: Text(muted ? "Notify me of ${c.from.username}'s comments" : 'Mute ${c.from.username} on this post'),
+        ),
+        const PopupMenuItem(value: 'report', child: Text('Report')),
+      ],
+    ];
   }
 
   Widget _small(BuildContext context, IconData icon, bool active, Color color, VoidCallback onTap) => IconButton(

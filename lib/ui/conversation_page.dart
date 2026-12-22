@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
@@ -16,6 +17,7 @@ import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:provider/provider.dart';
 
 /// Changes when a message is sent or deleted: the list of the conversations can be next to them.
@@ -264,6 +266,8 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
               mine: mine,
               maxWidth: width,
               onLongPress: mine ? () => _deletePm(pm) : () => _otherPmActions(pm),
+              onReport: mine ? null : () => reportContent(context, kind: 'pm', target: pm.pmid, what: 'this message'),
+              onDelete: mine || pm.canDelete ? () => _deletePm(pm) : null,
             ),
           ],
         );
@@ -334,7 +338,14 @@ class _DayLabel extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const new({required this.pm, required this.mine, required this.maxWidth, required this.onLongPress});
+  const new({
+    required this.pm,
+    required this.mine,
+    required this.maxWidth,
+    required this.onLongPress,
+    required this.onReport,
+    required this.onDelete,
+  });
 
   /// The width of the conversation.
   final double maxWidth;
@@ -342,38 +353,49 @@ class _Bubble extends StatelessWidget {
   final bool mine;
   final VoidCallback onLongPress;
 
+  /// Null: it can't be done.
+  final VoidCallback? onReport;
+  final VoidCallback? onDelete;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final actions = {'Report': ?onReport, 'Delete': ?onDelete};
     final bg = mine ? scheme.primary.withValues(alpha: .18) : scheme.surface;
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onLongPress: onLongPress,
-        child: Container(
-          constraints: BoxConstraints(maxWidth: min(maxWidth * .8, 640)),
-          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-          decoration: BoxDecoration(
-            color: bg,
-            border: Border.all(color: context.nc.border),
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(14),
-              topRight: const Radius.circular(14),
-              bottomLeft: Radius.circular(mine ? 14 : 4),
-              bottomRight: Radius.circular(mine ? 4 : 14),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              MessageView(pm.message),
-              const SizedBox(height: 2),
-              Text(
-                '${shortTime(pm.time)}${mine && !pm.toRead ? ' · read' : ''}',
-                style: TextStyle(fontSize: 11, color: context.nc.muted),
+      child: ContextMenu(
+        items: () => [for (final label in actions.keys) PopupMenuItem(value: label, child: Text(label))],
+        onSelected: (label) => actions[label]!(),
+        child: GestureDetector(
+          // the mouse selects, and has the menu
+          supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus},
+          onLongPress: onLongPress,
+          child: Container(
+            constraints: BoxConstraints(maxWidth: min(maxWidth * .8, 640)),
+            margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            decoration: BoxDecoration(
+              color: bg,
+              border: Border.all(color: context.nc.border),
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(14),
+                topRight: const Radius.circular(14),
+                bottomLeft: Radius.circular(mine ? 14 : 4),
+                bottomRight: Radius.circular(mine ? 4 : 14),
               ),
-            ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                MessageView(pm.message, selectable: true, selectionActions: actions),
+                const SizedBox(height: 2),
+                Text(
+                  '${shortTime(pm.time)}${mine && !pm.toRead ? ' · read' : ''}',
+                  style: TextStyle(fontSize: 11, color: context.nc.muted),
+                ),
+              ],
+            ),
           ),
         ),
       ),

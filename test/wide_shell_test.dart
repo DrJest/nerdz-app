@@ -893,4 +893,127 @@ void main() {
       expect(profile, findsOneWidget);
     }, variant: TargetPlatformVariant.only(platform));
   }
+
+  group('the text of the messages', () {
+    const desktop = TargetPlatformVariant({TargetPlatform.linux, TargetPlatform.macOS, TargetPlatform.windows});
+    const mobile = TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS});
+    late List<String> copied;
+    setUp(() => copied = []);
+
+    void clipboard(WidgetTester tester) =>
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+          if (c.method == 'Clipboard.setData') copied.add((c.arguments as Map)['text'] as String);
+          return null;
+        });
+
+    /// Drags the mouse over the whole of [text].
+    Future<void> select(WidgetTester tester, Finder text) async {
+      final box = tester.getRect(text);
+      final mouse = await tester.startGesture(box.centerLeft + const Offset(1, 0), kind: PointerDeviceKind.mouse);
+      for (var i = 1; i <= 10; i++) {
+        await mouse.moveTo(Offset.lerp(box.centerLeft, box.centerRight, i / 10)!);
+        await tester.pump();
+      }
+      await mouse.up();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> click(WidgetTester tester, Offset at, {int buttons = kPrimaryButton}) async {
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse, buttons: buttons);
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
+    }
+
+    PopupMenuItem<String> copy(WidgetTester tester) =>
+        tester.widget(find.ancestor(of: find.text('Copy selected text'), matching: find.byType(PopupMenuItem<String>)));
+
+    testWidgets('is selected with the mouse in the home, and copied from the menu', (tester) async {
+      await _start(tester);
+      clipboard(tester);
+      final text = find.text('text of post 9');
+      await select(tester, text);
+      // neither opened nor dragged
+      expect(_posts, findsNothing);
+      await click(tester, tester.getTopLeft(text) + const Offset(20, 8), buttons: kSecondaryButton);
+      expect(find.text('Copy link'), findsOneWidget);
+      expect(find.text('Open in browser'), findsOneWidget);
+      expect(copy(tester).enabled, isTrue);
+      await _tap(tester, find.text('Copy selected text'));
+      expect(copied, ['text of post 9']);
+      expect(_posts, findsNothing);
+    }, variant: desktop);
+
+    testWidgets('still opens its post with a click, once', (tester) async {
+      await _start(tester);
+      final text = find.text('text of post 9');
+      await click(tester, tester.getCenter(text));
+      expect(_column(9), findsOneWidget);
+      // the menu of a post with nothing selected
+      await click(tester, tester.getTopLeft(_card(8)) + const Offset(200, 20), buttons: kSecondaryButton);
+      expect(copy(tester).enabled, isFalse);
+      expect(find.text('Copy link'), findsOneWidget);
+    }, variant: desktop);
+
+    testWidgets('of a comment has the menu of the comment', (tester) async {
+      await _start(tester);
+      clipboard(tester);
+      await click(tester, tester.getCenter(find.text('text of post 9')));
+      final text = find.text('comment on 9');
+      await select(tester, text);
+      await click(tester, tester.getTopLeft(text) + const Offset(20, 8), buttons: kSecondaryButton);
+      expect(find.text('Quote'), findsOneWidget);
+      expect(find.text('Copy link'), findsNothing);
+      await _tap(tester, find.text('Copy selected text'));
+      expect(copied, ['comment on 9']);
+      // a selection elsewhere takes its place
+      await select(tester, find.text('text of post 8'));
+      await click(tester, tester.getTopLeft(text) + const Offset(20, 8), buttons: kSecondaryButton);
+      expect(copy(tester).enabled, isFalse);
+    }, variant: desktop);
+
+    testWidgets('of a private message has a menu too', (tester) async {
+      await _start(tester);
+      clipboard(tester);
+      await _tap(tester, _button('Messages'));
+      await _tap(tester, find.text('last of ada'));
+      final text = find.text('from ada');
+      await select(tester, text);
+      await click(tester, tester.getTopLeft(text) + const Offset(20, 8), buttons: kSecondaryButton);
+      expect(find.text('Report'), findsOneWidget);
+      await _tap(tester, find.text('Copy selected text'));
+      expect(copied, ['from ada']);
+    }, variant: desktop);
+
+    testWidgets('is selected with a long press in the post and in the chat', (tester) async {
+      await _start(tester, size: _narrow);
+      await _tap(tester, find.text('text of post 9'));
+      for (final text in ['text of post 9', 'comment on 9']) {
+        await tester.longPressAt(tester.getTopLeft(find.text(text)) + const Offset(10, 8));
+        await tester.pumpAndSettle();
+        expect(find.text('Copy'), findsOneWidget);
+      }
+      await _tap(tester, find.byTooltip('Back'));
+      await _tap(tester, find.byIcon(Icons.mail_outline));
+      await _tap(tester, find.text('last of ada'));
+      await tester.longPressAt(tester.getTopLeft(find.text('from ada')) + const Offset(10, 8));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+      // what does not fit is in a second page of the bar
+      final more = find.byTooltip('More').hitTestable();
+      if (find.text('Report').evaluate().isEmpty) await _tap(tester, more);
+      expect(find.text('Report'), findsOneWidget);
+    }, variant: mobile);
+
+    testWidgets('lets a swipe scroll the columns', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        savedColumnsKey: [
+          for (final pid in [9, 6, 3]) PageSpec.post(BoardType.user, 2, pid, label: 'ada').encode(),
+        ],
+      });
+      await _start(tester);
+      final before = tester.getTopLeft(_column(9)).dx;
+      await tester.drag(find.text('comment on 9'), const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(_column(9)).dx, lessThan(before - 100));
+    }, variant: mobile);
+  });
 }
