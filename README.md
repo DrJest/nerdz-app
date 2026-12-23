@@ -11,6 +11,7 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
 - **Home feed**: everything, following, or by language (Italiano, English); infinite scroll and pull to refresh.
 - **Posts**
   - Full BBCode rendering: bold, italic, underline, strike, links, images, videos, code with syntax highlighting and a copy button, quotes, spoilers, lists, alignment, `[user]`, `[project]`, `#hashtags`; long posts collapse.
+  - The videos uploaded to NERDZ play in the app on Android, in the browser on the other systems (they are WebM).
   - Vote, bookmark, share, copy the link, open it in the browser.
   - Lurk, lock notifications (author), edit, delete, close and reopen the comments.
   - Who voted, and the history of the edits.
