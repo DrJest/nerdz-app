@@ -7,7 +7,7 @@ import 'package:nerdz/nav.dart';
 
 /// Page up and page down scroll the lists of the app [child] by a page, up and down by a click of
 /// the mouse wheel: the list next to the field the user is writing in (only by a page: the arrows
-/// are of the field), or else the one under the mouse, whatever has the focus.
+/// are of the field), or else the one under the mouse, whatever has the focus. Esc leaves the field.
 class PageKeys extends StatefulWidget {
   const new({super.key, required this.child});
   final Widget child;
@@ -30,6 +30,7 @@ class _PageKeysState extends State<PageKeys> {
   double _target = 0;
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) return _onEscape(event);
     final (known, up, line) = switch (event.logicalKey) {
       LogicalKeyboardKey.pageUp => (true, true, false),
       LogicalKeyboardKey.pageDown => (true, false, false),
@@ -56,6 +57,18 @@ class _PageKeysState extends State<PageKeys> {
     final position = _list(focus, popup, writing: field != null);
     if (position == null) return KeyEventResult.ignored;
     _scroll(position, line ? _line : position.viewportDimension - _overlap, up: up);
+    return KeyEventResult.handled;
+  }
+
+  KeyEventResult _onEscape(KeyEvent event) {
+    final node = FocusManager.instance.primaryFocus;
+    final focus = node?.context;
+    if (event is! KeyDownEvent || focus?.findAncestorStateOfType<EditableTextState>() == null) {
+      return KeyEventResult.ignored;
+    }
+    // there it closes the dialog
+    if (_popup(focus) != null) return KeyEventResult.ignored;
+    node!.unfocus();
     return KeyEventResult.handled;
   }
 
@@ -128,11 +141,6 @@ class _PageKeysState extends State<PageKeys> {
     canRequestFocus: false,
     skipTraversal: true,
     onKeyEvent: _onKey,
-    child: MouseRegion(
-      opaque: false,
-      onHover: (e) => _mouse = e.position,
-      onExit: (_) => _mouse = null,
-      child: widget.child,
-    ),
+    child: MouseRegion(onHover: (e) => _mouse = e.position, onExit: (_) => _mouse = null, child: widget.child),
   );
 }

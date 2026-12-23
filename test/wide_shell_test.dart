@@ -1340,4 +1340,53 @@ void main() {
       expect(messages.pixels, 0);
     });
   });
+
+  group('a text field loses the focus', () {
+    bool focused(WidgetTester tester, Finder field) =>
+        tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText))).focusNode.hasFocus;
+
+    testWidgets('with a click elsewhere', (tester) async {
+      await _start(tester);
+      await _tap(tester, find.text('text of post 9'));
+      final field = find.descendant(of: _posts, matching: find.byType(TextField));
+      final column = tester.getRect(_posts);
+      final places = {
+        'the header': column.topLeft + const Offset(150, 25),
+        'the thread': column.center,
+        'the home': tester.getTopLeft(find.byType(FeedPage)) + const Offset(4, 300),
+        'the rail': const Offset(30, 400),
+      };
+      for (final MapEntry(key: name, value: at) in places.entries) {
+        await tester.tap(field, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(focused(tester, field), isTrue);
+        await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle(const Duration(milliseconds: 400));
+        expect(focused(tester, field), isFalse, reason: name);
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('with Esc, that in a dialog closes it', (tester) async {
+      await _start(tester);
+      await _tap(tester, find.text('text of post 9'));
+      final field = find.descendant(of: _posts, matching: find.byType(TextField));
+      await tester.enterText(field, 'a draft');
+      await tester.pumpAndSettle();
+      expect(focused(tester, field), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(focused(tester, field), isFalse);
+      expect(find.text('a draft'), findsOneWidget);
+
+      showDialog<void>(
+        context: tester.element(_posts),
+        builder: (_) => const AlertDialog(content: TextField(autofocus: true)),
+      );
+      await tester.pumpAndSettle();
+      expect(focused(tester, find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField))), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  });
 }
