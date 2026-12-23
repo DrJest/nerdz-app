@@ -134,10 +134,14 @@ void main() {
     // an entity is its character, as on the website (CommonMark)
     expect(plainText('**a** &amp;'), 'a &');
     expect(editableText('a &amp; <b>'), 'a &amp; <b>');
-    expect(quoteOf('bob', 'one\n\ntwo'), '> **bob:**\n> one\n>\n> two\n\n');
     MessageFormat.observe(200, {});
     expect(MessageFormat.markdown, isFalse);
     expect(plainText('[b]a[/b] &amp;'), 'a &');
+  });
+
+  test('a quote of a comment is the tag that the server expands', () {
+    expect(quoteTag(661554, project: false), '[quote=661554|u]');
+    expect(quoteTag(12, project: true), '[quote=12|p]');
   });
 
   test('notification previews hide quotes and spoilers, cut ones too', () {
