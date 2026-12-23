@@ -572,8 +572,7 @@ class _Video extends StatelessWidget {
   }
 }
 
-/// A video of the media host: its poster with the play button; it plays in the browser (as the
-/// YouTube videos do), that plays WebM.
+/// A video of the media host: its poster with the play button; [openUrl] plays it.
 class MediaVideo extends StatelessWidget {
   const new({super.key, required this.id, required this.url});
   final String id;

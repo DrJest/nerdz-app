@@ -1,12 +1,15 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/config.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/profile_page.dart';
 import 'package:nerdz/ui/project_page.dart';
 import 'package:nerdz/ui/search_page.dart';
+import 'package:nerdz/ui/video_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -98,7 +101,13 @@ bool _openInternal(BuildContext context, Uri uri) {
 
 const _openableSchemes = {'http', 'https', 'mailto'};
 
-Future<void> openUrl(BuildContext context, String url) async {
+/// The videos of the media host are WebM: only the Android player reads them (not the one of iOS,
+/// and Linux has none). Elsewhere they play in the browser.
+bool get _playsVideos => defaultTargetPlatform == TargetPlatform.android;
+
+/// Opens a link: what is on NERDZ in the app (a video of the media host too, unless [inBrowser]),
+/// the rest in the browser.
+Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false}) async {
   var u = url.trim();
   if (!u.contains('://')) u = 'https://$u';
   final uri = Uri.tryParse(u);
@@ -106,6 +115,10 @@ Future<void> openUrl(BuildContext context, String url) async {
   // (intent:, file:, myapp://...) that a link text could hide
   if (uri == null || !_openableSchemes.contains(uri.scheme.toLowerCase())) {
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
+    return;
+  }
+  if (!inBrowser && _playsVideos && mediaVideoId(u) != null) {
+    await push<void>(context, VideoPage(url: u));
     return;
   }
   if (_openInternal(context, uri)) return;
