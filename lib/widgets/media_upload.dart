@@ -1,0 +1,215 @@
+import 'dart:async';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
+import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/util.dart';
+import 'package:provider/provider.dart';
+
+/// A file to upload: its name, its size and how to read it (again, if the token is renewed).
+typedef MediaSource = ({String name, int length, Stream<List<int>> Function() open});
+
+/// The limits of the media host (its configuration): the app refuses a larger file before
+/// sending it.
+const int maxImageBytes = 20 * 1024 * 1024;
+const int maxVideoBytes = 100 * 1024 * 1024;
+
+/// The extensions of the videos the media host converts; anything else is sent as an image.
+const _videoExtensions = {'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', '3gp'};
+
+bool isVideoName(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot >= 0 && _videoExtensions.contains(name.substring(dot + 1).toLowerCase());
+}
+
+/// The text that holds the place of a file while it uploads, as on the website:
+/// ![Uploading name… (n)](), the name without what would break the Markdown.
+String uploadPlaceholder(String name, int n) {
+  var clean = name.replaceAll(RegExp(r'[\[\]()\r\n]'), '');
+  if (clean.length > 60) clean = clean.substring(0, 60);
+  if (clean.isEmpty) clean = 'file';
+  return '![Uploading $clean… ($n)]()';
+}
+
+/// [value] with [text] at its selection, as a paragraph of its own (a video's link must be
+/// alone on its line to be a player), the caret after it.
+TextEditingValue insertParagraph(TextEditingValue value, String text) {
+  final v = value.text;
+  final sel = value.selection;
+  final start = sel.isValid ? sel.start : v.length;
+  final end = sel.isValid ? sel.end : v.length;
+  final before = v.substring(0, start).replaceFirst(RegExp(r'[ \t]+$'), '');
+  final after = v.substring(end).replaceFirst(RegExp(r'^[ \t]+'), '');
+  final pre = before.isEmpty || before.endsWith('\n\n') ? '' : (before.endsWith('\n') ? '\n' : '\n\n');
+  final post = after.isEmpty || after.startsWith('\n\n') ? '' : (after.startsWith('\n') ? '\n' : '\n\n');
+  final caret = (before + pre + text).length;
+  return TextEditingValue(
+    text: before + pre + text + post + after,
+    selection: TextSelection.collapsed(offset: caret),
+  );
+}
+
+/// [value] with [mark] replaced by [text]; an empty [text] takes the paragraph of [mark] away
+/// too. The caret stays where the user is. Null when [mark] is not there (the user deleted it).
+TextEditingValue? replacePlaceholder(TextEditingValue value, String mark, String text) {
+  final v = value.text;
+  var at = v.indexOf(mark);
+  if (at < 0) return null;
+  var end = at + mark.length;
+  if (text.isEmpty) {
+    if (v.startsWith('\n\n', end)) {
+      end += 2;
+    } else if (at >= 2 && v.substring(at - 2, at) == '\n\n') {
+      at -= 2;
+    }
+  }
+  final sel = value.selection;
+  int move(int o) => o <= at ? o : (o >= end ? o + text.length - (end - at) : at + text.length);
+  return TextEditingValue(
+    text: v.replaceRange(at, end, text),
+    selection: sel.isValid
+        ? TextSelection(baseOffset: move(sel.baseOffset), extentOffset: move(sel.extentOffset))
+        : TextSelection.collapsed(offset: at + text.length),
+  );
+}
+
+int _placeholders = 0;
+
+/// Uploads [files] into [controller], one after the other: a placeholder goes at the caret for
+/// every file at once and becomes its Markdown when the file is ready (a video once converted),
+/// or goes away when the upload fails, the error shown. The user can keep writing meanwhile.
+Future<void> uploadInto(BuildContext context, TextEditingController controller, List<MediaSource> files) async {
+  final api = context.read<NerdzApi>();
+  final marks = <String>[];
+  for (final f in files) {
+    final mark = uploadPlaceholder(f.name, ++_placeholders);
+    marks.add(mark);
+    controller.value = insertParagraph(controller.value, mark);
+  }
+  for (var i = 0; i < files.length; i++) {
+    final f = files[i];
+    var text = '';
+    try {
+      final limit = isVideoName(f.name) ? maxVideoBytes : maxImageBytes;
+      if (f.length > limit) {
+        throw ApiException(413, '${f.name}: too large (max ${limit ~/ (1024 * 1024)} MB)');
+      }
+      var m = await api.uploadMedia(f.name, f.length, f.open);
+      // a video is converted after the upload: a few seconds for each second of it
+      while (m.processing) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (!context.mounted) return;
+        m = await api.mediaFile(m.id);
+      }
+      if (!m.ready) throw ApiException(0, '${f.name}: ${m.error.isEmpty ? 'the upload failed' : m.error}');
+      text = m.markup(markdown: MessageFormat.markdown);
+    } on Object catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+    final next = replacePlaceholder(controller.value, marks[i], text);
+    if (next != null) controller.value = next;
+  }
+}
+
+/// Lets the user pick images and videos, and uploads them into [controller].
+Future<void> pickAndUpload(BuildContext context, TextEditingController controller) async {
+  final picked = await FilePicker.pickFiles(type: FileType.media);
+  if (picked.isEmpty || !context.mounted) return;
+  final files = <MediaSource>[];
+  for (final p in picked) {
+    files.add((name: p.name, length: await p.length() ?? 0, open: p.readAsByteStream));
+  }
+  if (context.mounted) await uploadInto(context, controller, files);
+}
+
+/// The images the keyboard inserts in a text field (on Android: the ones of Gboard, its
+/// clipboard's too, the stickers and the GIFs), uploaded into [controller].
+ContentInsertionConfiguration mediaInsertion(BuildContext context, TextEditingController controller) =>
+    ContentInsertionConfiguration(
+      allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/heic', 'image/heif'],
+      onContentInserted: (content) {
+        final data = content.data;
+        if (data == null || data.isEmpty) return;
+        final ext = content.mimeType.split('/').last;
+        final name = Uri.tryParse(content.uri)?.pathSegments.lastOrNull ?? 'image.$ext';
+        unawaited(uploadInto(context, controller, [(name: name, length: data.length, open: () => Stream.value(data))]));
+      },
+    );
+
+/// The button that uploads images and videos into [controller].
+class MediaUploadButton extends StatelessWidget {
+  const new({super.key, required this.controller, this.compact = false});
+
+  final TextEditingController controller;
+
+  /// In the bars of the comments and of the messages.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Upload images or videos',
+    icon: Icon(Icons.add_photo_alternate_outlined, size: compact ? 22 : 20),
+    visualDensity: VisualDensity.compact,
+    onPressed: () => unawaited(pickAndUpload(context, controller)),
+  );
+}
+
+/// The size of a file, for people.
+String fileSize(int bytes) =>
+    bytes >= 1024 * 1024 ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB' : '${(bytes / 1024).ceil()} KB';
+
+/// The duration of a video, m:ss.
+String videoDuration(double seconds) {
+  final s = seconds.round();
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+/// The thumbnail of a file of the media host (a video with its duration), for the lists.
+class MediaThumbnail extends StatelessWidget {
+  const new(this.file, {super.key});
+  final MediaFile file;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (!file.ready) {
+      return Container(
+        color: scheme.surfaceContainerHighest,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(8),
+        child: file.processing
+            ? const CircularProgressIndicator(strokeWidth: 2)
+            : Text(
+                file.error.isEmpty ? 'Failed' : file.error,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.error, fontSize: 12),
+              ),
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CachedNetworkImage(
+          imageUrl: file.thumbnail,
+          fit: BoxFit.cover,
+          errorWidget: (_, _, _) => Container(color: scheme.surfaceContainerHighest),
+        ),
+        if (file.isVideo) ...[
+          const Center(child: Icon(Icons.play_circle_fill, size: 40, color: Colors.white)),
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
+              child: Text(videoDuration(file.duration), style: const TextStyle(color: Colors.white, fontSize: 11)),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

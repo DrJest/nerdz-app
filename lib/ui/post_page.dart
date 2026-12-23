@@ -11,6 +11,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_card.dart';
@@ -462,10 +463,11 @@ class _PostPageState extends State<PostPage> {
                       minLines: 1,
                       maxLines: 6,
                       textCapitalization: TextCapitalization.sentences,
+                      contentInsertionConfiguration: mediaInsertion(context, _reply),
                       decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  MediaUploadButton(controller: _reply, compact: true),
                   IconButton.filled(
                     tooltip: 'Send',
                     onPressed: _sending ? null : _send,

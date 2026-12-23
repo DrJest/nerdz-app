@@ -5,6 +5,7 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
+import 'package:nerdz/ui/media_page.dart';
 import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
@@ -229,6 +230,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               () => push<void>(context, PeoplePage.user(u.info, 'following/users')),
                             ),
                             _count('', 'friends', () => push<void>(context, PeoplePage.user(u.info, 'friends'))),
+                            _count('', 'media', () => push<void>(context, MediaPage(user: u.info, mine: _isMe))),
                           ],
                         ),
                     ],

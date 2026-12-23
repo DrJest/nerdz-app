@@ -8,6 +8,10 @@ class Config {
   /// URL of the website, used to open posts and profiles in the browser.
   static const siteUrl = String.fromEnvironment('NERDZ_SITE_URL', defaultValue: 'https://www.nerdz.eu');
 
+  /// Where the media host (nerdzeu/nerdz-media) serves the images and videos the users upload:
+  /// a link to one of its videos, alone on its line, is a player.
+  static const mediaUrl = String.fromEnvironment('NERDZ_MEDIA_URL', defaultValue: 'https://i.nerdz.eu');
+
   /// OAuth2 client registered on NERDZ (Settings → Applications) with every scope.
   static const clientId = String.fromEnvironment('NERDZ_CLIENT_ID', defaultValue: '12');
 

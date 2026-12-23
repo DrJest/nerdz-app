@@ -9,6 +9,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
@@ -252,10 +253,11 @@ class _ConversationPageState extends State<ConversationPage> {
                       minLines: 1,
                       maxLines: 6,
                       textCapitalization: TextCapitalization.sentences,
+                      contentInsertionConfiguration: mediaInsertion(context, _text),
                       decoration: const InputDecoration(hintText: 'Message', isDense: true),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  MediaUploadButton(controller: _text, compact: true),
                   IconButton.filled(
                     tooltip: 'Send',
                     onPressed: _sending ? null : _send,
