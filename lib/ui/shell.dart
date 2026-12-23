@@ -16,6 +16,7 @@ import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/ui/wide_shell.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/post_list.dart';
+import 'package:nerdz/widgets/tour.dart';
 import 'package:nerdz/widgets/whats_new.dart';
 import 'package:provider/provider.dart';
 
@@ -49,6 +50,12 @@ class _ShellState extends State<Shell> {
   /// The wide layout was shown: its columns stay when the window gets narrow.
   bool _wideBuilt = false;
 
+  /// Waits for the window to rest, then for what is open over the app, to show the tour.
+  Timer? _tour;
+
+  /// The layout just got wide.
+  bool _tourDue = false;
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +78,9 @@ class _ShellState extends State<Shell> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final wide = isWide(context);
+    if (wide != (_wide ?? false)) _tourDue = wide;
+    // again at each change of the size
+    _waitForTour();
     if (wide == _wide) return;
     final first = _wide == null;
     _wide = wide;
@@ -83,6 +93,28 @@ class _ShellState extends State<Shell> {
       _toTab();
       WidgetsBinding.instance.addPostFrameCallback((_) => _toNarrow());
     }
+  }
+
+  /// The tour, if the user wants it, over nothing else.
+  Future<void> _offerTour() async {
+    if (!mounted || !_tourDue) return;
+    if (!context.read<AppState>().tourWanted) {
+      _tourDue = false;
+      return;
+    }
+    final over = rootRoutes.routes.whereType<PopupRoute<dynamic>>().lastOrNull ?? rootRoutes.pages.skip(1).lastOrNull;
+    if (over != null) {
+      await over.popped;
+      if (mounted) _waitForTour();
+      return;
+    }
+    _tourDue = false;
+    await showTour(context);
+  }
+
+  void _waitForTour() {
+    _tour?.cancel();
+    _tour = _tourDue ? Timer(const Duration(milliseconds: 500), _offerTour) : null;
   }
 
   /// The tab of the narrow layout becomes a pane. No listener yet: this widget builds.
@@ -136,6 +168,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    _tour?.cancel();
     _deck.dispose();
     _taps?.cancel();
     super.dispose();

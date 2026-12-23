@@ -13,6 +13,14 @@ bool isWide(BuildContext context) {
   return size.width >= 840 && size.height >= 480;
 }
 
+/// The window is, or can get, large enough for [isWide]: not on a phone.
+bool canBeWide(BuildContext context) {
+  if (isDesktop || isWide(context)) return true;
+  final display = View.of(context).display;
+  final size = display.size / display.devicePixelRatio;
+  return size.longestSide >= 840 && size.shortestSide >= 480;
+}
+
 /// What takes the space next to the bar of the wide layout.
 enum DeckView { feed, settings }
 

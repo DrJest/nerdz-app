@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/config.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/state/release.dart';
 import 'package:nerdz/ui/account_settings_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/title_bar.dart';
+import 'package:nerdz/widgets/tour.dart';
 import 'package:nerdz/widgets/whats_new.dart';
 import 'package:provider/provider.dart';
 
@@ -34,6 +36,23 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
           if (hasTitleBar) const SystemTitleBarTile(),
+          if (canBeWide(context)) ...[
+            const Divider(),
+            const _Header('Desktop layout'),
+            // the tour is about what is on screen only there
+            if (isWide(context))
+              ListTile(
+                leading: const Icon(Icons.tour_outlined),
+                title: const Text(replayTour),
+                subtitle: const Text('The columns, and how to use them'),
+                onTap: () => showTour(context),
+              ),
+            CheckboxListTile(
+              title: const Text('Show the tour the next time the app switches to desktop mode'),
+              value: app.tourWanted,
+              onChanged: (v) => app.setTourWanted(v!),
+            ),
+          ],
           const Divider(),
           const _Header('Notifications'),
           SwitchListTile(

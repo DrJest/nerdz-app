@@ -83,6 +83,8 @@ flutter:
   # NERDZ: the changelogs, shown after an update and from the settings (lib/state/release.dart)
   assets:
     - fastlane/metadata/android/en-US/changelogs/
+    # the screenshots of the tour (lib/widgets/tour.dart), taken by tool/tour-shots.sh
+    - assets/tour/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

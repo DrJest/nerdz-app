@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/main.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/deck.dart';
@@ -29,6 +30,7 @@ import 'package:nerdz/widgets/logo.dart';
 import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/page_keys.dart';
 import 'package:nerdz/widgets/post_card.dart';
+import 'package:nerdz/widgets/tour.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -268,11 +270,13 @@ void _resize(WidgetTester tester, Size size) {
   addTearDown(tester.view.reset);
 }
 
-Future<_FakeApi> _start(WidgetTester tester, {Size size = _wide}) async {
+/// With [tour], as if the user never saw it.
+Future<_FakeApi> _start(WidgetTester tester, {Size size = _wide, bool tour = false}) async {
   _resize(tester, size);
   final api = _FakeApi();
   final app = AppState(api)
     ..me = await api.me()
+    ..tourWanted = tour
     ..status = SessionStatus.loggedIn;
   // when a test calls this twice the app starts again
   await tester.pumpWidget(const SizedBox());
@@ -427,6 +431,164 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Drop here for a new column'), findsNothing);
     expect(_posts, findsNWidgets(2));
+  });
+
+  group('the tour', () {
+    final welcome = find.textContaining('Welcome to the NERDZ desktop experience');
+    const rest = Duration(milliseconds: 600);
+    AppState app(WidgetTester tester) => tester.element(find.byType(MaterialApp)).read<AppState>();
+    Future<void> settle(WidgetTester tester) async {
+      // the wait starts from the new size
+      await tester.pump();
+      await tester.pump(rest);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('comes up when the window rests after it got wide, once', (tester) async {
+      await _start(tester, size: _narrow, tour: true);
+      await settle(tester);
+      expect(welcome, findsNothing);
+      // still being resized
+      for (var w = 900.0; w < 1500; w += 100) {
+        _resize(tester, Size(w, 900));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(welcome, findsNothing);
+      }
+      await settle(tester);
+      expect(welcome, findsOneWidget);
+      // narrow, there is nothing to explain
+      _resize(tester, _narrow);
+      await settle(tester);
+      expect(welcome, findsNothing);
+      expect(app(tester).tourWanted, isTrue);
+      _resize(tester, _wide);
+      await settle(tester);
+      expect(welcome, findsOneWidget);
+      await _tap(tester, _button('Close'));
+      expect(welcome, findsNothing);
+      expect(app(tester).tourWanted, isFalse);
+      expect((await SharedPreferences.getInstance()).getBool('tour'), isFalse);
+      _resize(tester, _narrow);
+      await settle(tester);
+      _resize(tester, _wide);
+      await settle(tester);
+      expect(welcome, findsNothing);
+    });
+
+    testWidgets('goes through its slides, with the mouse and the keys', (tester) async {
+      await _start(tester, tour: true);
+      await settle(tester);
+      expect(welcome, findsOneWidget);
+      expect(_button('Back'), findsNothing);
+      await _tap(tester, _button('Next'));
+      expect(find.text('The home'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.text('Open things next to it'), findsOneWidget);
+      await _tap(tester, _button('Back'));
+      await _tap(tester, _button('Back'));
+      expect(welcome, findsOneWidget);
+      for (var i = 0; i < 7; i++) {
+        expect(tester.takeException(), isNull);
+        await _tap(tester, _button('Next'));
+      }
+      expect(find.text('Happy NERDZing!'), findsOneWidget);
+      expect(_button('Next'), findsNothing);
+      // the button that had the focus is gone
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Private messages'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('dot 7')));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Close'));
+      expect(find.text('Happy NERDZing!'), findsNothing);
+      expect(app(tester).tourWanted, isFalse);
+      expect((await SharedPreferences.getInstance()).getBool('tour'), isFalse);
+    });
+
+    testWidgets('waits for a dialog to close, fits a small window, and Esc ends it', (tester) async {
+      await _start(tester, size: _narrow, tour: true);
+      showDialog<void>(
+        context: tester.element(find.byType(FeedPage)),
+        builder: (_) => const AlertDialog(content: Text('news')),
+      );
+      _resize(tester, const Size(840, 480));
+      await settle(tester);
+      expect(welcome, findsNothing);
+      navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(welcome, findsOneWidget);
+      for (var i = 0; i < 7; i++) {
+        await _tap(tester, _button('Next'));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Happy NERDZing!'), findsNothing);
+    });
+
+    testWidgets('starts again from the settings, at once or at the next switch', (tester) async {
+      await _start(tester);
+      await settle(tester);
+      expect(welcome, findsNothing);
+      await _tap(tester, _button('Settings'));
+      final tick = find.byType(CheckboxListTile);
+      bool? ticked() => tester.widget<CheckboxListTile>(tick).value;
+      await tester.ensureVisible(find.text(replayTour));
+      await tester.pumpAndSettle();
+      await _tap(tester, tick);
+      expect(ticked(), isTrue);
+      // not a switch
+      _resize(tester, const Size(1400, 900));
+      await settle(tester);
+      expect(welcome, findsNothing);
+      await _tap(tester, find.text(replayTour));
+      expect(welcome, findsOneWidget);
+      await _tap(tester, _button('Close'));
+      expect(ticked(), isFalse);
+      await _tap(tester, tick);
+      _resize(tester, _narrow);
+      await settle(tester);
+      _resize(tester, _wide);
+      await settle(tester);
+      expect(welcome, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(app(tester).tourWanted, isFalse);
+    });
+
+    testWidgets('is only for who is logged in', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      _resize(tester, _wide);
+      final api = _FakeApi();
+      final state = AppState(api)
+        ..tourWanted = true
+        ..status = SessionStatus.loggedOut;
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<NerdzApi>.value(value: api),
+            ChangeNotifierProvider<AppState>.value(value: state),
+            ChangeNotifierProvider<NotificationCenter>(create: (_) => _FakeCenter(api)),
+          ],
+          child: const NerdzApp(),
+        ),
+      );
+      await settle(tester);
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(welcome, findsNothing);
+      state
+        ..me = await api.me()
+        ..status = SessionStatus.loggedIn
+        ..notifyListeners();
+      await settle(tester);
+      expect(welcome, findsOneWidget);
+      api.onUnauthorized!();
+      await settle(tester);
+      expect(find.byType(LoginPage), findsOneWidget);
+      expect(welcome, findsNothing);
+      expect(state.tourWanted, isTrue);
+    });
   });
 
   testWidgets('the comments open below the post, in the home', (tester) async {
