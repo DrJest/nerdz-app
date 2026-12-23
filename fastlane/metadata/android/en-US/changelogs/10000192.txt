@@ -1,0 +1,1 @@
+Quoting a comment works as on the website: the reply shows the comment with its author and a link to it, instead of a copy of its text.
