@@ -1052,6 +1052,9 @@ void main() {
       double offset() => tester.widget<Scrollbar>(bar).controller!.offset;
       final area = tester.getRect(bar);
       final onBar = area.bottomLeft + const Offset(60, -5);
+      // the columns end above it
+      double space() => area.bottom - tester.getRect(_posts.first).bottom;
+      expect(space(), platform == TargetPlatform.android ? 4 : 12);
 
       if (platform == TargetPlatform.android) {
         // a finger does not take the bar
@@ -1092,6 +1095,11 @@ void main() {
       await tester.dragFrom(onBar, const Offset(100, 0), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(offset(), greaterThan(100));
+      expect(space(), 12);
+      // they fit
+      _resize(tester, const Size(2600, 900));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(_posts.first).bottom, 900);
     }, variant: TargetPlatformVariant.only(platform));
   }
 

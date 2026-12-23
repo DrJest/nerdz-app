@@ -36,6 +36,9 @@ const _minColumn = 360.0;
 const _barThickness = 8.0;
 const _barMargin = 2.0;
 
+/// The same, for a touch screen.
+const _thinBar = 4.0;
+
 /// The logged in app on a large window: a bar on the left, the home, and the columns opened from
 /// it. The settings cover them.
 class WideShell extends StatefulWidget {
@@ -442,6 +445,7 @@ class _ColumnsState extends State<_Columns> {
                   constraints: BoxConstraints(minWidth: rest),
                   child: _target(column, Size(rest, box.maxHeight)),
                 ),
+                overflows: column * count > rest + 1,
               ),
             ),
           ],
@@ -452,21 +456,30 @@ class _ColumnsState extends State<_Columns> {
 
   /// The bar is a thin mark on a touch screen, and can be dragged once there is a mouse: Android
   /// has both, and a finger would hit the bar in place of the reply field.
-  Widget _scrolling(Widget child) {
+  /// It is below the columns, that get shorter when they do not fit.
+  Widget _scrolling(Widget child, {required bool overflows}) {
     final mouse = RendererBinding.instance.mouseTracker;
     return Listener(
+      behavior: HitTestBehavior.opaque,
       onPointerSignal: _onWheel,
       child: ListenableBuilder(
         listenable: mouse,
         builder: (_, child) {
           final interactive = isDesktop || mouse.mouseIsConnected;
-          return Scrollbar(
-            controller: _scroll,
-            thumbVisibility: true,
-            interactive: interactive,
-            thickness: interactive ? _barThickness : null,
-            radius: interactive ? const Radius.circular(_barThickness) : null,
-            child: child!,
+          final space = interactive ? _barThickness + _barMargin * 2 : _thinBar;
+          return ScrollbarTheme(
+            data: ScrollbarTheme.of(context).copyWith(crossAxisMargin: interactive ? _barMargin : 0),
+            child: Scrollbar(
+              controller: _scroll,
+              thumbVisibility: true,
+              interactive: interactive,
+              thickness: interactive ? _barThickness : _thinBar,
+              radius: interactive ? const Radius.circular(_barThickness) : null,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: overflows ? space : 0),
+                child: child,
+              ),
+            ),
           );
         },
         child: SingleChildScrollView(controller: _scroll, scrollDirection: Axis.horizontal, child: child),
@@ -479,7 +492,7 @@ class _ColumnsState extends State<_Columns> {
   void _onWheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || !_scroll.hasClients) return;
     final y = event.localPosition.dy;
-    if (y >= kToolbarHeight && y < context.size!.height - _barThickness - _barMargin) return;
+    if (y >= kToolbarHeight && y < context.size!.height - _barThickness - _barMargin * 2) return;
     final delta = event.scrollDelta.dy;
     final pos = _scroll.position;
     if ((pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent) == pos.pixels) return;
