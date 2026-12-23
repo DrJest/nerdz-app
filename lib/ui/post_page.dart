@@ -291,9 +291,14 @@ class _PostPageState extends State<PostPage> {
   }
 
   void _quote(Comment c) {
-    final quote = quoteOf(c.from.username, c.message);
-    _reply.text = quote + _reply.text;
-    _reply.selection = TextSelection.collapsed(offset: _reply.text.length);
+    // at the cursor, as on the website
+    final sel = _reply.selection;
+    final at = sel.isValid ? sel.start : _reply.text.length;
+    final tag = '${quoteTag(c.hcid, project: _post!.isProject)}\n';
+    _reply.value = TextEditingValue(
+      text: _reply.text.replaceRange(at, at, tag),
+      selection: TextSelection.collapsed(offset: at + tag.length),
+    );
     _replyFocus.requestFocus();
   }
 

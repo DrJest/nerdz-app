@@ -131,12 +131,9 @@ String editableText(String stored) => MessageFormat.markdown ? stored : unescape
 /// The text of a message to send for a preview of it, as the server would store it.
 String storedText(String written) => MessageFormat.markdown ? written : escapeHtml(written);
 
-/// A quote of [message] by [username], to put in a reply.
-String quoteOf(String username, String message) {
-  if (!MessageFormat.markdown) return '[quote=$username]${unescapeHtml(message)}[/quote]\n';
-  final lines = message.trimRight().split('\n').map((l) => l.isEmpty ? '>' : '> $l');
-  return '> **$username:**\n${lines.join('\n')}\n\n';
-}
+/// The tag that quotes a comment in a message, as the website writes it: the server replaces it
+/// with the comment, its author and its link when it saves the message.
+String quoteTag(int hcid, {required bool project}) => '[quote=$hcid|${project ? 'p' : 'u'}]';
 
 abstract class BBNode {
   const new();
