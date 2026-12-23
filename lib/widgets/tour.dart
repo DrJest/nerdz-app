@@ -30,8 +30,9 @@ Future<void> showTour(BuildContext context) async {
   await app.setTourWanted(false);
 }
 
-/// The entry of the settings that shows the tour.
+/// The entries of the settings about the tour: the last slide names them.
 const replayTour = 'Replay the tour';
+const tourNextTime = 'Show the tour the next time the app switches to desktop mode';
 
 /// The image is the name of a screenshot, that tool/tour-shots.sh takes.
 typedef _Step = ({String image, String title, String text});
@@ -248,8 +249,22 @@ class _Welcome extends StatelessWidget {
   Widget build(BuildContext context) => const _Centered([
     NerdzLogo(style: TextStyle(fontSize: 64, fontWeight: FontWeight.w800, letterSpacing: 2)),
     SizedBox(height: 24),
-    Text(
-      'Welcome to the NERDZ desktop experience, a 100% slopcoded experience to maximise your NERDZing.',
+    Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: 'Welcome to '),
+          TextSpan(
+            text: 'NERDZ desktop',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          TextSpan(text: ' (also known as '),
+          TextSpan(
+            text: 'NERDZdeck',
+            style: TextStyle(fontStyle: FontStyle.italic),
+          ),
+          TextSpan(text: '), our proudly 100% slopcoded app for a next generation NERDZxperience.'),
+        ],
+      ),
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 18, height: 1.5),
     ),
@@ -269,7 +284,8 @@ class _Goodbye extends StatelessWidget {
     ),
     const SizedBox(height: 16),
     const Text(
-      'You can replay this tour by going to Settings > Desktop layout and selecting “$replayTour”.',
+      'You can replay this tour by going to Settings > Desktop layout and selecting “$replayTour”, '
+      'or “$tourNextTime”.',
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 15, height: 1.5),
     ),

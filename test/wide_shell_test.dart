@@ -434,7 +434,7 @@ void main() {
   });
 
   group('the tour', () {
-    final welcome = find.textContaining('Welcome to the NERDZ desktop experience');
+    final welcome = find.textContaining('Welcome to NERDZ');
     const rest = Duration(milliseconds: 600);
     AppState app(WidgetTester tester) => tester.element(find.byType(MaterialApp)).read<AppState>();
     Future<void> settle(WidgetTester tester) async {

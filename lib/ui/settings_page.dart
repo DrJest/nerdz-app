@@ -48,7 +48,7 @@ class SettingsPage extends StatelessWidget {
                 onTap: () => showTour(context),
               ),
             CheckboxListTile(
-              title: const Text('Show the tour the next time the app switches to desktop mode'),
+              title: const Text(tourNextTime),
               value: app.tourWanted,
               onChanged: (v) => app.setTourWanted(v!),
             ),
