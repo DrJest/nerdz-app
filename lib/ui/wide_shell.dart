@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/models.dart';
@@ -11,6 +12,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
+import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/primary_selection.dart';
 import 'package:nerdz/widgets/title_bar.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +31,10 @@ const _maxHome = 780.0;
 const _homeInset = 24.0;
 const _maxColumn = 600.0;
 const _minColumn = 360.0;
+
+/// The bar that scrolls the columns, for the mouse.
+const _barThickness = 8.0;
+const _barMargin = 2.0;
 
 /// The logged in app on a large window: a bar on the left, the home, and the columns opened from
 /// it. The settings cover them.
@@ -444,11 +450,42 @@ class _ColumnsState extends State<_Columns> {
     );
   }
 
-  Widget _scrolling(Widget child) => Scrollbar(
-    controller: _scroll,
-    thumbVisibility: true,
-    child: SingleChildScrollView(controller: _scroll, scrollDirection: Axis.horizontal, child: child),
-  );
+  /// The bar is a thin mark on a touch screen, and can be dragged once there is a mouse: Android
+  /// has both, and a finger would hit the bar in place of the reply field.
+  Widget _scrolling(Widget child) {
+    final mouse = RendererBinding.instance.mouseTracker;
+    return Listener(
+      onPointerSignal: _onWheel,
+      child: ListenableBuilder(
+        listenable: mouse,
+        builder: (_, child) {
+          final interactive = isDesktop || mouse.mouseIsConnected;
+          return Scrollbar(
+            controller: _scroll,
+            thumbVisibility: true,
+            interactive: interactive,
+            thickness: interactive ? _barThickness : null,
+            radius: interactive ? const Radius.circular(_barThickness) : null,
+            child: child!,
+          );
+        },
+        child: SingleChildScrollView(controller: _scroll, scrollDirection: Axis.horizontal, child: child),
+      ),
+    );
+  }
+
+  /// The wheel scrolls the columns sideways over their headers and the bar, where nothing else
+  /// scrolls. Elsewhere it does with shift, as in any list.
+  void _onWheel(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_scroll.hasClients) return;
+    final y = event.localPosition.dy;
+    if (y >= kToolbarHeight && y < context.size!.height - _barThickness - _barMargin) return;
+    final delta = event.scrollDelta.dy;
+    final pos = _scroll.position;
+    if ((pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent) == pos.pixels) return;
+    // what is under the pointer comes first
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) => pos.pointerScroll(delta));
+  }
 
   /// The column at [i] can be read: most of it, or of the [room] if it is less, is in sight.
   bool _inSight(int i, double width, double room) {

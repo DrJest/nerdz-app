@@ -878,6 +878,61 @@ void main() {
     expect(grown, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.linux]) {
+    testWidgets('the mouse scrolls the columns with the bar and the wheel', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        savedColumnsKey: [
+          for (final pid in [9, 8, 6, 5]) PageSpec.post(BoardType.user, 2, pid, label: 'ada').encode(),
+        ],
+      });
+      await _start(tester);
+      final bar = find.byWidgetPredicate((w) => w is Scrollbar && (w.thumbVisibility ?? false));
+      double offset() => tester.widget<Scrollbar>(bar).controller!.offset;
+      final area = tester.getRect(bar);
+      final onBar = area.bottomLeft + const Offset(60, -5);
+
+      if (platform == TargetPlatform.android) {
+        // a finger does not take the bar
+        await tester.dragFrom(onBar, const Offset(0, -30));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Scrollbar>(bar).interactive, isFalse);
+        expect(offset(), 0);
+      }
+
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+      Future<void> wheel(Offset at, Offset delta) async {
+        await tester.sendEventToBinding(mouse.hover(at));
+        await tester.sendEventToBinding(mouse.scroll(delta));
+        await tester.pumpAndSettle();
+      }
+
+      const down = Offset(0, 50);
+      final header = area.topLeft + const Offset(60, 28);
+      await wheel(header, down);
+      expect(offset(), 50);
+      await wheel(onBar, down);
+      expect(offset(), 100);
+      // in a thread it scrolls the thread, and the columns with shift
+      await wheel(area.center, down);
+      expect(offset(), 100);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await wheel(area.center, down);
+      expect(offset(), 150);
+      await wheel(header, down);
+      expect(offset(), 200);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      // the sideways wheel, or two fingers on a touchpad
+      await wheel(area.center, const Offset(-150, 0));
+      expect(offset(), 50);
+      await wheel(header, const Offset(0, -500));
+      expect(offset(), 0);
+
+      await tester.dragFrom(onBar, const Offset(100, 0), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(offset(), greaterThan(100));
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
   testWidgets('a middle click on the header closes a column or a pane', (tester) async {
     await _start(tester);
     Future<void> middle(Offset at) async {
