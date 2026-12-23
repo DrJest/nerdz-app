@@ -76,6 +76,19 @@ TextEditingValue? replacePlaceholder(TextEditingValue value, String mark, String
   );
 }
 
+final _placeholder = RegExp(r'!\[Uploading [^\]\n]*… \(\d+\)\]\(\)');
+
+/// Whether [text] still holds the placeholder of a file being uploaded ([uploadPlaceholder]).
+bool hasUploadPlaceholder(String text) => _placeholder.hasMatch(text);
+
+/// Says to wait when [text] still has uploads in progress: what is sent then would hold their
+/// placeholders. True when it does (the caller does not send).
+bool uploadsPending(BuildContext context, String text) {
+  if (!hasUploadPlaceholder(text)) return false;
+  showInfo(context, 'Wait for the uploads to finish');
+  return true;
+}
+
 int _placeholders = 0;
 
 /// Uploads [files] into [controller], one after the other: a placeholder goes at the caret for

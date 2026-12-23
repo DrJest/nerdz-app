@@ -277,7 +277,7 @@ class _PostPageState extends State<PostPage> {
   Future<void> _send() async {
     final p = _post;
     final text = _reply.text.trim();
-    if (p == null || text.isEmpty) return;
+    if (p == null || text.isEmpty || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     try {
       await api.newComment(p, text);

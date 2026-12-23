@@ -96,7 +96,7 @@ class _ConversationPageState extends State<ConversationPage> {
 
   Future<void> _send() async {
     final text = _text.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     try {
       await api.sendPm(widget.other.id, text);
