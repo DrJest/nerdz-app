@@ -19,7 +19,10 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // started by the push service to deliver a notification: no app
   if (await NotificationCenter.runInBackground(args)) return;
-  if (hasTitleBar) LinuxVideoPlayer.register();
+  if (hasTitleBar) {
+    LinuxVideoPlayer.register();
+    installedFonts.addAll(await windowChannel.invokeListMethod<String>('getFonts') ?? const []);
+  }
   await NotificationCenter.initialize();
   final api = NerdzApi();
   final app = AppState(api);

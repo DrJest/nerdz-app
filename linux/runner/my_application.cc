@@ -165,6 +165,20 @@ static void primary_text_cb(GtkClipboard* clipboard, const gchar* text,
   }
 }
 
+// The names of the font families of the system.
+static FlValue* font_families() {
+  g_autofree PangoFontFamily** families = nullptr;
+  gint n = 0;
+  pango_font_map_list_families(pango_cairo_font_map_get_default(), &families,
+                               &n);
+  FlValue* names = fl_value_new_list();
+  for (gint i = 0; i < n; i++) {
+    fl_value_append_take(
+        names, fl_value_new_string(pango_font_family_get_name(families[i])));
+  }
+  return names;
+}
+
 static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
                            gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
@@ -188,6 +202,9 @@ static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
     gtk_clipboard_request_text(primary_selection(), primary_text_cb,
                                g_object_ref(call));
     return;
+  } else if (g_strcmp0(name, "getFonts") == 0) {
+    g_autoptr(FlValue) result = font_families();
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
   } else if (g_strcmp0(name, "getSystemTitleBar") == 0) {
     g_autoptr(FlValue) result = fl_value_new_bool(uses_system_titlebar());
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));

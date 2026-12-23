@@ -48,27 +48,57 @@ class NerdzColors extends ThemeExtension<NerdzColors> {
   NerdzColors lerp(ThemeExtension<NerdzColors>? other, double t) => t < .5 ? this : (other as NerdzColors? ?? this);
 }
 
-/// The font of the code. On Linux the first of these that is installed: what the engine takes for
-/// "monospace" there is not the font set in the desktop, and can be a bad one.
-TextStyle get monospace => defaultTargetPlatform == TargetPlatform.linux
-    ? const TextStyle(
-        fontFamily: 'Noto Sans Mono',
-        fontFamilyFallback: [
-          'DejaVu Sans Mono',
-          'Roboto Mono',
-          'Cascadia Code',
-          'Cascadia Mono',
-          'JetBrains Mono',
-          'Source Code Pro',
-          'Hack',
-          'Fira Code',
-          'Adwaita Mono',
-          'Ubuntu Mono',
-          'Liberation Mono',
-          'monospace',
-        ],
-      )
-    : const TextStyle(fontFamily: 'monospace');
+/// The font families of the system, on Linux: main asks the runner for them.
+final installedFonts = <String>{};
+
+/// The first of [fonts] that is installed, then the emojis, then the others. The font that the
+/// engine picks by itself for the emojis can be one that it does not draw. The other fonts have
+/// some in black and white, and the font of the emojis has digits and spaces: so it is the second.
+List<String> _withEmojis(List<String> fonts) => [
+  fonts.firstWhere(installedFonts.contains, orElse: () => fonts.first),
+  'Noto Color Emoji',
+  ...fonts,
+];
+
+/// The font of the text on Linux: the one of Material, or the ones Flutter takes in its place.
+List<String> get _linuxFonts => _withEmojis(const [
+  'Roboto',
+  'Ubuntu',
+  'Adwaita Sans',
+  'Cantarell',
+  'Noto Sans',
+  'Liberation Sans',
+  'Arial',
+  // it has emojis of its own
+  'DejaVu Sans',
+]);
+
+/// The font of the code on Linux: what the engine takes for "monospace" there is not the font set
+/// in the desktop, and can be a bad one.
+List<String> get _linuxCodeFonts => _withEmojis(const [
+  'Noto Sans Mono',
+  'DejaVu Sans Mono',
+  'Roboto Mono',
+  'Cascadia Code',
+  'Cascadia Mono',
+  'JetBrains Mono',
+  'Source Code Pro',
+  'Hack',
+  'Fira Code',
+  'Adwaita Mono',
+  'Ubuntu Mono',
+  'Liberation Mono',
+  'monospace',
+]);
+
+bool get _isLinux => defaultTargetPlatform == TargetPlatform.linux;
+
+/// The font of the code.
+TextStyle get monospace {
+  if (!_isLinux) return const TextStyle(fontFamily: 'monospace');
+  final [first, ...others] = _linuxCodeFonts;
+  return TextStyle(fontFamily: first, fontFamilyFallback: others);
+}
 
 extension NerdzTheme on BuildContext {
   NerdzColors get nc => Theme.of(this).extension<NerdzColors>()!;
@@ -93,6 +123,8 @@ ThemeData buildTheme(Brightness brightness) {
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: _isLinux ? _linuxFonts.first : null,
+    fontFamilyFallback: _isLinux ? _linuxFonts.sublist(1) : null,
     colorScheme: scheme,
     scaffoldBackgroundColor: bg,
     extensions: [colors],
