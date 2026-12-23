@@ -107,7 +107,15 @@ class _CollapsibleState extends State<_Collapsible> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    _measureLater();
+  }
+
+  void _measureLater() => WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+
+  /// The images grow when they load, and the text when the column gets narrower.
+  bool _onSizeChanged(SizeChangedLayoutNotification _) {
+    _measureLater();
+    return true;
   }
 
   /// Not a scroll view: selecting text down to its edge would scroll it.
@@ -130,7 +138,11 @@ class _CollapsibleState extends State<_Collapsible> {
 
   @override
   Widget build(BuildContext context) {
-    final inner = KeyedSubtree(key: _key, child: widget.child);
+    final inner = NotificationListener<SizeChangedLayoutNotification>(
+      key: _key,
+      onNotification: _onSizeChanged,
+      child: SizeChangedLayoutNotifier(child: widget.child),
+    );
     if (!_overflows) {
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: widget.maxHeight + 40),
@@ -324,8 +336,57 @@ class _Builder {
     }
   }
 
-  void tag(BBTag t, TextStyle style) {
+  void _quote(BBTag t) {
     final nc = context.nc;
+    final inner = _Builder(context, recognizers, base)..walk(t.children, base);
+    // a comment quote names its author and links the comment:
+    // [commentquote=[user]bob[/user] [small][url="https://.../bob.12#c34"]→ c34[/url][/small]]
+    // or, in Markdown, [commentquote=[user]bob[/user] <small>[→ c34](/bob.12#c34)</small>]
+    final header = t.arg == null
+        ? const <BBNode>[]
+        : (MessageFormat.markdown ? parseMarkdownInline(t.arg!) : parseBBCode(t.arg!));
+    final user = header.whereType<BBTag>().where((h) => h.name == 'user').firstOrNull;
+    final source = _find(header, 'url');
+    final who = user != null ? user.text.trim() : (source != null ? '' : plainText(t.arg ?? ''));
+    final muted = base.copyWith(color: nc.muted, fontWeight: FontWeight.w600, fontSize: 12.5);
+    block(
+      Container(
+        decoration: BoxDecoration(
+          color: nc.quoteBg,
+          border: Border(left: BorderSide(color: Theme.of(context).colorScheme.primary, width: 3)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (who.isNotEmpty || source != null)
+              Wrap(
+                spacing: 6,
+                children: [
+                  if (who.isNotEmpty)
+                    GestureDetector(
+                      onTap: () => openUser(context, who),
+                      child: Text('$who wrote:', style: muted),
+                    ),
+                  if (source?.arg != null)
+                    GestureDetector(
+                      onTap: () => openUrl(context, source.arg!),
+                      child: Text(
+                        source!.text.trim(),
+                        style: muted.copyWith(color: Theme.of(context).colorScheme.primary),
+                      ),
+                    ),
+                ],
+              ),
+            ...inner.finish(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void tag(BBTag t, TextStyle style) {
     switch (t.name) {
       case 'b':
         walk(t.children, style.copyWith(fontWeight: FontWeight.bold));
@@ -390,52 +451,7 @@ class _Builder {
       case 'code' || 'c':
         block(_Code(code: t.text, lang: t.arg ?? ''));
       case 'quote' || 'commentquote':
-        final inner = _Builder(context, recognizers, base)..walk(t.children, base);
-        // a comment quote names its author and links the comment:
-        // [commentquote=[user]bob[/user] [small][url="https://.../bob.12#c34"]→ c34[/url][/small]]
-        // or, in Markdown, [commentquote=[user]bob[/user] <small>[→ c34](/bob.12#c34)</small>]
-        final header = t.arg == null
-            ? const <BBNode>[]
-            : (MessageFormat.markdown ? parseMarkdownInline(t.arg!) : parseBBCode(t.arg!));
-        final user = header.whereType<BBTag>().where((h) => h.name == 'user').firstOrNull;
-        final source = _find(header, 'url');
-        final who = user != null ? user.text.trim() : (source != null ? '' : plainText(t.arg ?? ''));
-        final muted = base.copyWith(color: nc.muted, fontWeight: FontWeight.w600, fontSize: 12.5);
-        block(
-          Container(
-            decoration: BoxDecoration(
-              color: nc.quoteBg,
-              border: Border(left: BorderSide(color: Theme.of(context).colorScheme.primary, width: 3)),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (who.isNotEmpty || source != null)
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      if (who.isNotEmpty)
-                        GestureDetector(
-                          onTap: () => openUser(context, who),
-                          child: Text('$who wrote:', style: muted),
-                        ),
-                      if (source?.arg != null)
-                        GestureDetector(
-                          onTap: () => openUrl(context, source.arg!),
-                          child: Text(
-                            source!.text.trim(),
-                            style: muted.copyWith(color: Theme.of(context).colorScheme.primary),
-                          ),
-                        ),
-                    ],
-                  ),
-                ...inner.finish(),
-              ],
-            ),
-          ),
-        );
+        _quote(t);
       case 'spoiler' || 'hide':
         final inner = _Builder(context, recognizers, base)..walk(t.children, base);
         block(_Spoiler(label: t.arg == null ? 'Spoiler' : 'Spoiler: ${plainText(t.arg!)}', children: inner.finish()));

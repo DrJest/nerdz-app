@@ -82,24 +82,34 @@ void openPost(BuildContext context, Post post, {bool focusComment = false}) => o
   page: (key) => PostPage(key: key, post: post, focusComment: focusComment),
 );
 
-/// Opens a post by reference. [boardName] names its page when [board] is an id. [at] and its
-/// author ([from], or [fromName]) name the comment a notification is about: the page scrolls to it.
+/// The comment a notification is about: when it was written, and its author (an id, or a name).
+typedef CommentRef = ({DateTime at, int? from, String? fromName});
+
+/// Opens a post by reference. [boardName] names its page when [board] is an id. The page scrolls
+/// to [comment].
 void openPostRef(
   BuildContext context,
   BoardType type,
   Object board,
   int pid, {
   String? boardName,
-  DateTime? at,
-  int? from,
-  String? fromName,
+  CommentRef? comment,
 }) => open<void>(
   context,
   PageSpec.post(type, board, pid, label: boardName ?? ''),
-  page: (key) =>
-      PostPage.ref(key: key, type: type, board: board, pid: pid, focusAt: at, focusFrom: from, focusFromName: fromName),
+  page: (key) => PostPage.ref(
+    key: key,
+    type: type,
+    board: board,
+    pid: pid,
+    focusAt: comment?.at,
+    focusFrom: comment?.from,
+    focusFromName: comment?.fromName,
+  ),
   onExisting: (state) {
-    if (at != null && state is CommentFocus) state.focusComment(at, from: from, fromName: fromName);
+    if (comment != null && state is CommentFocus) {
+      state.focusComment(comment.at, from: comment.from, fromName: comment.fromName);
+    }
   },
 );
 

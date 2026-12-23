@@ -156,7 +156,8 @@ class _ShellState extends State<Shell> {
               // the user does not exist anymore: nothing to open
             });
       case PostTarget(:final type, :final board, :final pid, :final at, :final username):
-        openPostRef(ctx, type, board, pid, at: at, fromName: username);
+        final comment = at == null ? null : (at: at, from: null, fromName: username);
+        openPostRef(ctx, type, board, pid, comment: comment);
       case UserTarget(:final username):
         openUser(ctx, username);
       case ProjectTarget(:final name):

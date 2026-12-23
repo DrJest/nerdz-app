@@ -144,8 +144,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             n.boardId,
             n.pid,
             boardName: n.boardName,
-            at: inComments ? n.time : null,
-            from: inComments ? n.fromId : null,
+            comment: inComments ? (at: n.time, from: n.fromId, fromName: null) : null,
           );
         } else if (n.fromId != null) {
           openUser(context, n.fromId!);

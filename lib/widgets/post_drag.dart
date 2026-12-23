@@ -50,14 +50,16 @@ class _MouseDrag extends Draggable<Post> {
   }) : super(dragAnchorStrategy: pointerDragAnchorStrategy, rootOverlay: true);
 
   @override
-  MultiDragGestureRecognizer createRecognizer(GestureMultiDragStartCallback onStart) => _MouseDragRecognizer(
-    supportedDevices: const {PointerDeviceKind.mouse},
-    allowedButtonsFilter: (buttons) => buttons == kPrimaryButton,
-  )..onStart = onStart;
+  MultiDragGestureRecognizer createRecognizer(GestureMultiDragStartCallback onStart) =>
+      _MouseDragRecognizer()..onStart = onStart;
 }
 
 class _MouseDragRecognizer extends ImmediateMultiDragGestureRecognizer {
-  new({super.supportedDevices, super.allowedButtonsFilter});
+  new()
+    : super(
+        supportedDevices: const {PointerDeviceKind.mouse},
+        allowedButtonsFilter: (buttons) => buttons == kPrimaryButton,
+      );
 
   @override
   bool isPointerAllowed(PointerDownEvent event) => !SelectableMessage.startedOn(event) && super.isPointerAllowed(event);

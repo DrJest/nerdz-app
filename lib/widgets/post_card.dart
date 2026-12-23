@@ -288,7 +288,64 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
       ],
     );
 
-    final actions = Row(
+    final body = ContextMenu(
+      icons: true,
+      items: _menuItems,
+      onSelected: _menu,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: MessageView(
+                post.message,
+                collapsedHeight: widget.full ? null : 360,
+                // in the lists a long press of the finger drags the post
+                selectable: widget.full || isDesktop,
+                onTap: widget.full ? null : () => openPost(context, post),
+              ),
+            ),
+            const SizedBox(height: 4),
+            _actions(),
+          ],
+        ),
+      ),
+    );
+
+    if (widget.full) return Card(clipBehavior: Clip.antiAlias, child: body);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PostDrag(
+            post: post,
+            child: InkWell(
+              focusNode: _focus,
+              // its own also shows for the focus of what is inside: the text, the buttons
+              focusColor: Colors.transparent,
+              onTap: () => openPost(context, post),
+              child: ListenableBuilder(
+                listenable: _focus,
+                builder: (_, child) =>
+                    ColoredBox(color: _focus.hasPrimaryFocus ? theme.focusColor : Colors.transparent, child: child),
+                child: body,
+              ),
+            ),
+          ),
+          if (_expanded) PostPage.inline(post: post, focusComment: post.comments == 0),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions() {
+    final nc = context.nc;
+    return Row(
       children: [
         _VoteButton(
           icon: Icons.arrow_upward,
@@ -339,7 +396,7 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
           icon: Icon(
             post.bookmarked ? Icons.bookmark : Icons.bookmark_border,
             size: 20,
-            color: post.bookmarked ? theme.colorScheme.primary : nc.muted,
+            color: post.bookmarked ? Theme.of(context).colorScheme.primary : nc.muted,
           ),
           onPressed: () => _toggle('bookmark'),
         ),
@@ -350,60 +407,6 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
           onPressed: () => _menu('share'),
         ),
       ],
-    );
-
-    final body = ContextMenu(
-      icons: true,
-      items: _menuItems,
-      onSelected: _menu,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: MessageView(
-                post.message,
-                collapsedHeight: widget.full ? null : 360,
-                // in the lists a long press of the finger drags the post
-                selectable: widget.full || isDesktop,
-                onTap: widget.full ? null : () => openPost(context, post),
-              ),
-            ),
-            const SizedBox(height: 4),
-            actions,
-          ],
-        ),
-      ),
-    );
-
-    if (widget.full) return Card(clipBehavior: Clip.antiAlias, child: body);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PostDrag(
-            post: post,
-            child: InkWell(
-              focusNode: _focus,
-              // its own also shows for the focus of what is inside: the text, the buttons
-              focusColor: Colors.transparent,
-              onTap: () => openPost(context, post),
-              child: ListenableBuilder(
-                listenable: _focus,
-                builder: (_, child) =>
-                    ColoredBox(color: _focus.hasPrimaryFocus ? theme.focusColor : Colors.transparent, child: child),
-                child: body,
-              ),
-            ),
-          ),
-          if (_expanded) PostPage.inline(post: post, focusComment: post.comments == 0),
-        ],
-      ),
     );
   }
 

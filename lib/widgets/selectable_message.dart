@@ -87,7 +87,7 @@ class _SelectableMessageState extends State<SelectableMessage> {
     if (click) widget.onTap?.call();
   }
 
-  Widget _toolbar(BuildContext context, SelectableRegionState region) {
+  Widget _toolbar(BuildContext _, SelectableRegionState region) {
     // the mouse has the menu of the message
     if (isDesktop && _kind == PointerDeviceKind.mouse) return const SizedBox.shrink();
     return AdaptiveTextSelectionToolbar.buttonItems(

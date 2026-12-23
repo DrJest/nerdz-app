@@ -69,4 +69,22 @@ void main() {
     expect(tester.getTopLeft(text), top);
     expect(taps, 0);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('a message that grows past the limit is not cut without saying it', (tester) async {
+    Future<void> resize(double width) async {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpAndSettle();
+    }
+
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await resize(1200);
+    // as an image does when it loads, the text gets taller after the first layout
+    await show(tester, 'some words ' * 80, height: 200);
+    expect(find.text('Show more'), findsNothing);
+    await resize(300);
+    expect(find.text('Show more'), findsOneWidget);
+    await resize(1200);
+    expect(find.text('Show more'), findsNothing);
+  });
 }
