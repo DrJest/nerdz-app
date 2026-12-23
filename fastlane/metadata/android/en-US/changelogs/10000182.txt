@@ -1,0 +1,1 @@
+The videos uploaded to NERDZ play in the app: a tap opens them full screen, with pause, seek and mute, instead of opening the browser.
