@@ -342,7 +342,10 @@ class _ColumnsState extends State<_Columns> {
   /// Where the dragged post would become a column: null when it is not over the columns.
   int? _hover;
 
-  /// Scrolls the columns while one is dragged to their edge.
+  /// The last [_hover] of this drag: the space for the post waits there when it leaves.
+  int? _space;
+
+  /// Scrolls the columns while one, or a post, is dragged to their edge.
   EdgeDraggingAutoScroller? _edges;
   Offset _pointer = Offset.zero;
 
@@ -366,6 +369,7 @@ class _ColumnsState extends State<_Columns> {
     _reveals = column?.reveals ?? 0;
     _startReveals = deck.startReveals;
     _dragging = deck.dragging;
+    if (!_dragging) _space = null;
     if (!opened && !dragged && !start) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -385,25 +389,52 @@ class _ColumnsState extends State<_Columns> {
   }
 
   void _startMove(DeckColumn column, double width, double room) {
-    _edges = EdgeDraggingAutoScroller(
-      Scrollable.of(_area.currentContext!, axis: Axis.horizontal),
-      velocityScalar: 50,
-      // it scrolls a bit each time
-      onScrollViewScrolled: () => _move(_pointer, width, room),
-    );
+    _edges = _edgeScroller(() => _move(_pointer, width, room));
     widget.deck.setMoving(column);
+  }
+
+  /// It scrolls a bit each time, and then calls [onScrolled]: what is below the pointer changed.
+  EdgeDraggingAutoScroller _edgeScroller(VoidCallback onScrolled) => EdgeDraggingAutoScroller(
+    Scrollable.of(_area.currentContext!, axis: Axis.horizontal),
+    velocityScalar: 50,
+    onScrollViewScrolled: onScrolled,
+  );
+
+  void _scrollAtEdge(double room) =>
+      _edges?.startAutoScrollIfNecessary(Rect.fromCenter(center: _pointer, width: min(120, room / 2), height: 1));
+
+  void _stopEdges() {
+    _edges?.stopAutoScroll();
+    _edges = null;
+  }
+
+  /// A post is dragged over the columns.
+  void _hoverAt(Offset global, double width, double room) {
+    if (!mounted) return;
+    _pointer = global;
+    final i = _indexAt(global, width);
+    if (i != _hover) setState(() => _hover = _space = i);
+    _edges ??= _edgeScroller(() {
+      // not after it left
+      if (_hover != null) _hoverAt(_pointer, width, room);
+    });
+    _scrollAtEdge(room);
+  }
+
+  void _endHover() {
+    _stopEdges();
+    setState(() => _hover = null);
   }
 
   void _move(Offset global, double width, double room) {
     if (!mounted) return;
     _pointer = global;
     widget.deck.moveTo(min(_indexAt(global, width), widget.deck.columns.length - 1));
-    _edges?.startAutoScrollIfNecessary(Rect.fromCenter(center: global, width: min(120, room / 2), height: 1));
+    _scrollAtEdge(room);
   }
 
   void _endMove() {
-    _edges?.stopAutoScroll();
-    _edges = null;
+    _stopEdges();
     widget.deck.setMoving(null);
   }
 
@@ -440,12 +471,13 @@ class _ColumnsState extends State<_Columns> {
           children: [
             home,
             Expanded(
-              child: _scrolling(
-                ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: rest),
-                  child: _target(column, Size(rest, box.maxHeight)),
+              child: _target(
+                column,
+                rest,
+                (_) => _scrolling(
+                  Row(key: _area, children: _row(column, Size(rest, box.maxHeight))),
+                  overflows: column * count > rest + 1,
                 ),
-                overflows: column * count > rest + 1,
               ),
             ),
           ],
@@ -506,30 +538,28 @@ class _ColumnsState extends State<_Columns> {
     return min(left + width, room) - max(left, 0) >= min(width, room) / 2;
   }
 
-  /// [room] is the space where the columns scroll.
-  Widget _target(double width, Size room) {
+  /// Takes the posts dropped on [columns]. Around what scrolls: inside, the pointer is ignored
+  /// while it moves, as if the post left. [room] is the width of the space where they scroll.
+  Widget _target(double width, double room, WidgetBuilder columns) {
     final deck = widget.deck;
     return DragTarget<Post>(
-      key: _area,
-      onMove: (d) {
-        final i = _indexAt(d.offset, width);
-        if (i != _hover) setState(() => _hover = i);
-      },
-      onLeave: (_) => setState(() => _hover = null),
+      onMove: (d) => _hoverAt(d.offset, width, room),
+      onLeave: (_) => _endHover(),
       onAcceptWithDetails: (d) {
         final post = d.data;
         final i = _indexAt(d.offset, width);
-        setState(() => _hover = null);
+        _endHover();
         deck.drop(
           postSpec(post),
           i,
           page: (key) => PostPage(key: key, post: post),
         );
       },
-      builder: (context, _, _) => Row(children: _row(width, room)),
+      builder: (context, _, _) => columns(context),
     );
   }
 
+  /// [room] is the space where the columns scroll.
   List<Widget> _row(double width, Size room) {
     final height = room.height;
     final deck = widget.deck;
@@ -554,7 +584,7 @@ class _ColumnsState extends State<_Columns> {
     ];
     if (deck.dragging) {
       row.insert(
-        min(_hover ?? row.length, row.length),
+        min(_space ?? row.length, row.length),
         SizedBox(
           key: const ValueKey('drop'),
           width: width,

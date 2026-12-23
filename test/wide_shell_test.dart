@@ -591,6 +591,67 @@ void main() {
     });
   });
 
+  testWidgets('a post dragged to the edges scrolls the columns', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      savedColumnsKey: [
+        for (final pid in [8, 6, 5, 4]) PageSpec.post(BoardType.user, 2, pid, label: 'ada').encode(),
+      ],
+    });
+    await _start(tester);
+    final bar = find.byWidgetPredicate((w) => w is Scrollbar && (w.thumbVisibility ?? false));
+    final scroll = tester.widget<Scrollbar>(bar).controller!;
+    final area = tester.getRect(bar);
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('text of post 9')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pumpAndSettle();
+    // the space for the new column is at the end
+    expect(scroll.offset, scroll.position.maxScrollExtent);
+    await drag.moveTo(area.center);
+    await tester.pumpAndSettle();
+    expect(scroll.offset, scroll.position.maxScrollExtent);
+    // the hand is never still: the columns only go one way, and the space stays below the pointer
+    final space = find.byKey(const ValueKey('drop'));
+    await drag.moveTo(area.centerLeft + const Offset(20, 0));
+    for (var i = 0; i < 40; i++) {
+      final before = scroll.offset;
+      await drag.moveBy(Offset(i.isEven ? 1 : -1, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(scroll.offset, lessThanOrEqualTo(before));
+      expect(tester.getRect(space).inflate(60).contains(area.centerLeft + const Offset(20, 0)), isTrue);
+    }
+    expect(scroll.offset, lessThan(scroll.position.maxScrollExtent - 100));
+    // held still
+    await drag.moveTo(area.centerLeft + const Offset(20, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 0);
+    // the space follows the pointer
+    expect(tester.getTopLeft(find.text('Drop here for a new column')).dx, lessThan(area.left + 360));
+    await drag.moveTo(area.centerRight - const Offset(20, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(scroll.offset, greaterThan(0));
+    // out of the columns it stops
+    final slot = tester.getTopLeft(space).dx + scroll.offset;
+    await drag.moveTo(area.centerLeft - const Offset(200, 0));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, lessThan(scroll.position.maxScrollExtent));
+    // and the space waits where it was
+    expect(tester.getTopLeft(space).dx + scroll.offset, moreOrLessEquals(slot));
+    await drag.moveTo(area.centerLeft + const Offset(20, 0));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 0);
+    await drag.up();
+    await tester.pumpAndSettle();
+    final deck = tester.element(find.byType(NavigationRail)).read<Deck>();
+    expect(deck.columns, hasLength(5));
+    expect(_column(9), findsOneWidget);
+    expect(tester.getTopLeft(_column(9)).dx, area.left);
+  });
+
   testWidgets('the comments open below the post, in the home', (tester) async {
     final api = await _start(tester);
     await _tap(tester, find.descendant(of: _card(9), matching: find.byIcon(Icons.chat_bubble_outline)));
