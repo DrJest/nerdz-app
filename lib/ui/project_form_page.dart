@@ -8,6 +8,7 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/bbcode_editor.dart';
+import 'package:nerdz/widgets/media_upload.dart';
 import 'package:provider/provider.dart';
 
 /// Creates a project, or edits one ([project]) of which the user is the owner. Pops with the
@@ -70,6 +71,7 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
   };
 
   Future<void> _save() async {
+    if (uploadsPending(context, _description.text)) return;
     if (_creating && _name.text.trim().length < 2) {
       showError(context, 'The name needs at least 2 characters');
       return;

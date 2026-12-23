@@ -5,6 +5,7 @@ import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/bbcode_editor.dart';
+import 'package:nerdz/widgets/media_upload.dart';
 import 'package:provider/provider.dart';
 
 enum _Mode { newPost, editPost, editComment }
@@ -106,7 +107,7 @@ class _ComposerPageState extends State<ComposerPage> {
 
   Future<void> _send() async {
     final text = _text.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     final api = context.read<NerdzApi>();
     try {

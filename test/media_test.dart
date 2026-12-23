@@ -62,6 +62,13 @@ void main() {
       expect(insertParagraph(_at('hello\n', 6), 'X').text, 'hello\n\nX');
     });
 
+    test('found while the upload is in progress', () {
+      final mark = uploadPlaceholder('clip [1].mp4', 7);
+      expect(hasUploadPlaceholder('hello\n\n$mark\n\nworld'), isTrue);
+      expect(hasUploadPlaceholder('hello ![](https://i.nerdz.eu/PtY2MXU.webp)'), isFalse);
+      expect(hasUploadPlaceholder('![Uploading by hand]()'), isFalse);
+    });
+
     test('replaced by the file, or taken away with its paragraph', () {
       const mark = '![Uploading a.png… (1)]()';
       final v = _at('hello\n\n$mark\n\nworld', 2);
