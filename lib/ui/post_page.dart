@@ -13,6 +13,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
@@ -93,7 +94,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
   static final _pages = <_PostPageState>{};
   bool _loadingComments = false;
   bool _hasOlder = false;
-  final _reply = TextEditingController();
+  final _reply = DraftController();
   final _replyFocus = FocusNode();
   bool _sending = false;
   StreamSubscription<LiveEvent>? _live;
@@ -513,34 +514,43 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
                     },
                   )
                 : const Center(child: CircularProgressIndicator()))
-          : Column(
-              children: [
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () async {
-                      _comments.clear();
-                      await _load();
-                    },
-                    child: ListView(
-                      controller: _scroll,
-                      padding: const EdgeInsets.only(bottom: 16),
-                      children: [
-                        PostCard(post: p, full: true, onChanged: () => setState(() {})),
-                        ..._commentList(),
-                      ],
+          : _droppable(
+              p,
+              Column(
+                children: [
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: () async {
+                        _comments.clear();
+                        await _load();
+                      },
+                      child: ListView(
+                        controller: _scroll,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        children: [
+                          PostCard(post: p, full: true, onChanged: () => setState(() {})),
+                          ..._commentList(),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                if (p.canComment) _replyBar() else _closedBar(),
-              ],
+                  if (p.canComment) _replyBar() else _closedBar(),
+                ],
+              ),
             ),
     );
   }
 
+  /// What is dropped on the thread goes in the comment.
+  Widget _droppable(Post p, Widget child) => p.canComment ? MediaDropTarget.into(_reply, child: child) : child;
+
   /// The comments and the field to write one, below a post in a list.
-  Widget _inline(Post p) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [..._commentList(), const SizedBox(height: 6), if (p.canComment) _replyBar() else _closedBar()],
+  Widget _inline(Post p) => _droppable(
+    p,
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [..._commentList(), const SizedBox(height: 6), if (p.canComment) _replyBar() else _closedBar()],
+    ),
   );
 
   List<Widget> _commentList() => [
@@ -602,14 +612,17 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
                   Expanded(
                     child: SubmitShortcut(
                       onSubmit: _send,
-                      child: TextField(
+                      child: MediaPaste(
                         controller: _reply,
-                        focusNode: _replyFocus,
-                        minLines: 1,
-                        maxLines: 6,
-                        textCapitalization: TextCapitalization.sentences,
-                        contentInsertionConfiguration: mediaInsertion(context, _reply),
-                        decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                        child: TextField(
+                          controller: _reply,
+                          focusNode: _replyFocus,
+                          minLines: 1,
+                          maxLines: 6,
+                          textCapitalization: TextCapitalization.sentences,
+                          contentInsertionConfiguration: mediaInsertion(context, _reply),
+                          decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                        ),
                       ),
                     ),
                   ),

@@ -2,7 +2,9 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "files.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "video.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -280,6 +282,8 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  files_init(view);
+  video_init(view);
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->window_channel = fl_method_channel_new(

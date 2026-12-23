@@ -101,7 +101,7 @@ class _ComposerPageState extends State<ComposerPage> with AutomaticKeepAliveClie
       _Mode.editComment => editableText(widget.comment!.message),
       _Mode.newPost => '',
     };
-    _text = widget.draft ?? TextEditingController(text: initial);
+    _text = widget.draft ?? DraftController(text: initial);
     if (widget._mode == _Mode.newPost) _loadLanguages();
   }
 

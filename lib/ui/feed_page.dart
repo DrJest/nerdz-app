@@ -5,6 +5,7 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/widgets/logo.dart';
+import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/post_list.dart';
 import 'package:provider/provider.dart';
 
@@ -25,7 +26,7 @@ class _FeedPageState extends State<FeedPage> {
   late final PostListController _list = widget.controller;
 
   /// The post being written in the wide layout: kept when the window gets narrow.
-  final _draft = TextEditingController();
+  final _draft = DraftController();
 
   @override
   void dispose() {

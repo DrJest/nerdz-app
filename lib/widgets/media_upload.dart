@@ -20,9 +20,25 @@ const int maxVideoBytes = 100 * 1024 * 1024;
 /// The extensions of the videos the media host converts; anything else is sent as an image.
 const _videoExtensions = {'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', '3gp'};
 
-bool isVideoName(String name) {
-  final dot = name.lastIndexOf('.');
-  return dot >= 0 && _videoExtensions.contains(name.substring(dot + 1).toLowerCase());
+/// The images it reads.
+const _imageExtensions = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp'};
+
+String _extension(String name) => name.substring(name.lastIndexOf('.') + 1).toLowerCase();
+
+bool isVideoName(String name) => _videoExtensions.contains(_extension(name));
+bool isImageName(String name) => _imageExtensions.contains(_extension(name));
+
+/// The text of a page where files can be uploaded. An upload can end when the field is not there
+/// anymore (the text is kept, for another one), but not after the text is.
+class DraftController extends TextEditingController {
+  new({super.text});
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 }
 
 /// The text that holds the place of a file while it uploads, as on the website:
@@ -96,6 +112,7 @@ int _placeholders = 0;
 /// or goes away when the upload fails, the error shown. The user can keep writing meanwhile.
 Future<void> uploadInto(BuildContext context, TextEditingController controller, List<MediaSource> files) async {
   final api = context.read<NerdzApi>();
+  bool gone() => controller is DraftController ? controller._disposed : !context.mounted;
   final marks = <String>[];
   for (final f in files) {
     final mark = uploadPlaceholder(f.name, ++_placeholders);
@@ -114,7 +131,7 @@ Future<void> uploadInto(BuildContext context, TextEditingController controller, 
       // a video is converted after the upload: a few seconds for each second of it
       while (m.processing) {
         await Future<void>.delayed(const Duration(seconds: 3));
-        if (!context.mounted) return;
+        if (gone()) return;
         m = await api.mediaFile(m.id);
       }
       if (!m.ready) throw ApiException(0, '${f.name}: ${m.error.isEmpty ? 'the upload failed' : m.error}');
@@ -122,6 +139,7 @@ Future<void> uploadInto(BuildContext context, TextEditingController controller, 
     } on Object catch (e) {
       if (context.mounted) showError(context, e);
     }
+    if (gone()) return;
     final next = replacePlaceholder(controller.value, marks[i], text);
     if (next != null) controller.value = next;
   }

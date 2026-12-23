@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
@@ -17,6 +18,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/feed_page.dart';
 import 'package:nerdz/ui/login_page.dart';
+import 'package:nerdz/ui/media_page.dart';
 import 'package:nerdz/ui/notifications_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/profile_page.dart';
@@ -24,6 +26,7 @@ import 'package:nerdz/ui/search_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/ui/shell.dart';
 import 'package:nerdz/widgets/logo.dart';
+import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/page_keys.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:provider/provider.dart';
@@ -58,6 +61,10 @@ Post _post(int pid) => Post.fromJson({
 class _FakeApi extends NerdzApi {
   final sent = <String>[];
   final read = <String>[];
+  final uploads = <String>[];
+
+  /// What the uploads wait for, when a test holds them.
+  Completer<void>? upload;
   bool manyComments = false;
   bool manyMessages = false;
 
@@ -189,6 +196,13 @@ class _FakeApi extends NerdzApi {
   Future<Post> newPost(BoardType type, int board, String message, {String? lang, bool news = false}) async {
     sent.add('post on ${type.name} $board: $message');
     return _post(40 + sent.length);
+  }
+
+  @override
+  Future<MediaFile> uploadMedia(String name, int length, Stream<List<int>> Function() open, {bool retry = true}) async {
+    uploads.add(name);
+    await upload?.future;
+    return MediaFile.fromJson({'id': name, 'type': 'image', 'url': 'https://i.nerdz.eu/$name'});
   }
 
   @override
@@ -767,7 +781,7 @@ void main() {
     final home = tester.getRect(find.byType(FeedPage));
     expect(home.left, inInclusiveRange(60, 70));
     expect(tester.getTopLeft(_column(8)).dx, moreOrLessEquals(home.right, epsilon: 2));
-    await tester.dragFrom(Offset(home.right + 40, 400), const Offset(-300, 0));
+    await tester.dragFrom(Offset(home.right + 40, 400), const Offset(-400, 0));
     await tester.pumpAndSettle();
     expect(tester.getRect(find.byType(FeedPage)), home);
     expect(tester.getTopRight(_column(8)).dx, lessThanOrEqualTo(840));
@@ -802,7 +816,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(grown, isEmpty);
     await _tap(tester, find.text('text of post 9'));
-    expect(grown, [685 + 360 - (1000 - 65)]);
+    expect(grown, [725 + 360 - (1000 - 65)]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('a window that gets wide starts from the home', (tester) async {
@@ -1213,6 +1227,144 @@ void main() {
     await open();
     expect(window, findsNothing);
     expect(rootRoutes.pages, hasLength(pages + 1));
+  });
+
+  group('files of the other apps', () {
+    late Directory dir;
+    late String photo;
+    late String text;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('nerdz_test');
+      photo = (File('${dir.path}/photo.png')..writeAsBytesSync([1, 2, 3])).path;
+      text = (File('${dir.path}/notes.txt')..writeAsStringSync('notes')).path;
+      addTearDown(() => dir.deleteSync(recursive: true));
+    });
+
+    Future<void> native(WidgetTester tester, String event, Object? args) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        filesChannel.name,
+        filesChannel.codec.encodeMethodCall(MethodCall(event, args)),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    List<double> at(WidgetTester tester, Finder f) => [tester.getCenter(f).dx, tester.getCenter(f).dy];
+    Future<void> drop(WidgetTester tester, Finder on, List<String> files) =>
+        native(tester, 'drop', {'at': at(tester, on), 'files': files});
+    String written(WidgetTester tester, Finder page) =>
+        tester.widget<TextField>(find.descendant(of: page, matching: find.byType(TextField)).last).controller!.text;
+    const uploaded = '[img]https://i.nerdz.eu/photo.png[/img]';
+    final linux = TargetPlatformVariant.only(TargetPlatform.linux);
+
+    testWidgets('dropped on a thread go in its comment', (tester) async {
+      final api = await _start(tester);
+      await _tap(tester, find.text('text of post 9'));
+      final comment = find.text('comment on 9');
+      await native(tester, 'dragMove', at(tester, comment));
+      expect(find.descendant(of: _posts, matching: find.text('Drop to upload')), findsOneWidget);
+      await native(tester, 'dragLeave', null);
+      expect(find.text('Drop to upload'), findsNothing);
+      await drop(tester, comment, [text, photo]);
+      expect(api.uploads, ['photo.png']);
+      expect(written(tester, _posts), contains(uploaded));
+
+      await drop(tester, comment, [text]);
+      expect(api.uploads, hasLength(1));
+      expect(find.text('Only images and videos can be uploaded'), findsOneWidget);
+    }, variant: linux);
+
+    testWidgets('dropped on a chat go in the message', (tester) async {
+      final api = await _start(tester);
+      await _tap(tester, find.byTooltip('Messages'));
+      await _tap(tester, find.text('last of ada'));
+      await drop(tester, find.text('from ada'), [photo]);
+      expect(api.uploads, ['photo.png']);
+      expect(written(tester, find.byType(ConversationPage)), contains(uploaded));
+    }, variant: linux);
+
+    testWidgets('are not taken behind a dialog', (tester) async {
+      final api = await _start(tester);
+      await _tap(tester, find.text('text of post 9'));
+      final point = at(tester, find.text('comment on 9'));
+      openImage(tester.element(_posts), 'https://example.com/a.png');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        filesChannel.name,
+        filesChannel.codec.encodeMethodCall(
+          MethodCall('drop', {
+            'at': point,
+            'files': [photo],
+          }),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+      expect(api.uploads, isEmpty);
+    }, variant: linux);
+
+    testWidgets('copied are uploaded by a paste, and the text is pasted', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Object? copied;
+      messenger
+        ..setMockMethodCallHandler(filesChannel, (_) async => copied)
+        ..setMockMethodCallHandler(
+          SystemChannels.platform,
+          (c) async => c.method == 'Clipboard.getData' ? {'text': 'plain'} : null,
+        );
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final api = await _start(tester);
+      await _tap(tester, find.text('text of post 9'));
+      await _tap(tester, find.descendant(of: _posts, matching: find.byType(TextField)));
+      Future<void> paste() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await paste();
+      expect(written(tester, _posts), 'plain');
+      copied = {
+        'files': [photo],
+      };
+      await paste();
+      copied = {
+        'image': Uint8List.fromList([1, 2]),
+      };
+      await paste();
+      expect(api.uploads, ['photo.png', 'image.png']);
+      expect(written(tester, _posts), startsWith('plain\n\n$uploaded'));
+    }, variant: linux);
+
+    testWidgets('finish in the draft when its field is gone', (tester) async {
+      final api = await _start(tester);
+      final hold = api.upload = Completer<void>();
+      final composer = find.descendant(of: find.byType(FeedPage), matching: find.byType(TextField)).first;
+      await drop(tester, composer, [photo]);
+      String draft() => tester.widget<TextField>(composer).controller!.text;
+      expect(draft(), contains('Uploading photo.png'));
+      // the narrow layout has no composer in the home
+      _resize(tester, _narrow);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      hold.complete();
+      await tester.pumpAndSettle();
+      _resize(tester, _wide);
+      await tester.pumpAndSettle();
+      expect(draft(), uploaded);
+    }, variant: linux);
+  });
+
+  testWidgets('the media of a user open in a column', (tester) async {
+    await _start(tester);
+    unawaited(open<void>(tester.element(find.text('text of post 9')), PageSpec.media(Info.fromJson(_info(2, 'ada')))));
+    await tester.pumpAndSettle();
+    expect(find.byType(FeedPage), findsOneWidget);
+    expect(find.byType(MediaPage), findsOneWidget);
+    expect(find.text('Media of ada'), findsOneWidget);
+    await _tap(tester, _button('Close column'));
+    expect(find.byType(MediaPage), findsNothing);
   });
 
   group('the keys that scroll', () {

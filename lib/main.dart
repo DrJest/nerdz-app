@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/linux_video.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/login_page.dart';
@@ -18,6 +19,7 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // started by the push service to deliver a notification: no app
   if (await NotificationCenter.runInBackground(args)) return;
+  if (hasTitleBar) LinuxVideoPlayer.register();
   await NotificationCenter.initialize();
   final api = NerdzApi();
   final app = AppState(api);

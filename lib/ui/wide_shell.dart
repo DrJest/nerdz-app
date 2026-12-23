@@ -22,8 +22,8 @@ typedef ShellPages = ({Widget feed, Widget search, Widget notifications, Widget 
 const _paneWidth = 340.0;
 
 /// Below this the buttons of the editor go under its preview switch.
-const _minHome = 685.0;
-const _maxHome = 740.0;
+const _minHome = 725.0;
+const _maxHome = 780.0;
 
 /// The space on the left of the home when nothing is open around it.
 const _homeInset = 24.0;

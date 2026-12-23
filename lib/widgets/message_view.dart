@@ -10,8 +10,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/bbcode/markdown.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/widgets/selectable_message.dart';
+import 'package:nerdz/widgets/video_player.dart';
 
 /// Renders a NERDZ message (BBCode, HTML-escaped as stored) as widgets.
 class MessageView extends StatefulWidget {
@@ -44,6 +46,9 @@ class _MessageViewState extends State<MessageView> {
   final _recognizers = <GestureRecognizer>[];
   late List<BBNode> _nodes;
   bool _expanded = false;
+
+  /// It keeps its state (a video that plays) when the message is not cut anymore.
+  final GlobalKey<State<StatefulWidget>> _content = GlobalKey();
 
   @override
   void initState() {
@@ -80,12 +85,18 @@ class _MessageViewState extends State<MessageView> {
       content = SelectableMessage(onTap: widget.onTap, actions: widget.selectionActions, child: content);
     }
     final limit = widget.collapsedHeight;
-    if (limit == null || _expanded) return content;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return _Collapsible(maxHeight: limit, onExpand: () => setState(() => _expanded = true), child: content);
+    if (limit == null) return content;
+    content = NotificationListener<VideoStarted>(
+      key: _content,
+      onNotification: (_) {
+        if (!_expanded) setState(() => _expanded = true);
+        return true;
       },
+      child: content,
     );
+    return _expanded
+        ? content
+        : _Collapsible(maxHeight: limit, onExpand: () => setState(() => _expanded = true), child: content);
   }
 }
 
@@ -617,7 +628,8 @@ class _Video extends StatelessWidget {
   }
 }
 
-/// A video of the media host: its poster with the play button; [openUrl] plays it.
+/// A video of the media host: its poster with the play button. It plays in its place in the wide
+/// layout; in the other one [openUrl] plays it.
 class MediaVideo extends StatelessWidget {
   const new({super.key, required this.id, required this.url});
   final String id;
@@ -626,25 +638,24 @@ class MediaVideo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = url.substring(0, url.length - '$id.webm'.length);
+    final poster = Stack(
+      alignment: Alignment.center,
+      children: [
+        CachedNetworkImage(
+          imageUrl: '$base$id.poster.webp',
+          fit: BoxFit.contain,
+          placeholder: (_, _) => Container(color: Colors.black, height: 200),
+          errorWidget: (_, _, _) => Container(color: Colors.black, height: 200),
+        ),
+        const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
+      ],
+    );
+    if (playsVideos && isWide(context)) return InlineVideo(url: url, poster: poster);
     return GestureDetector(
       onTap: () => openUrl(context, url),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 420),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              CachedNetworkImage(
-                imageUrl: '$base$id.poster.webp',
-                fit: BoxFit.contain,
-                placeholder: (_, _) => Container(color: Colors.black, height: 200),
-                errorWidget: (_, _, _) => Container(color: Colors.black, height: 200),
-              ),
-              const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
-            ],
-          ),
-        ),
+        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: poster),
       ),
     );
   }

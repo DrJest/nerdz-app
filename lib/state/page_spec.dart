@@ -5,6 +5,7 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/ui/bookmarks_page.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/directory_page.dart';
+import 'package:nerdz/ui/media_page.dart';
 import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/profile_page.dart';
@@ -24,6 +25,7 @@ enum PageKind {
   projects,
   newProject,
   conversation,
+  media,
 }
 
 /// The name of a post's page: its board (name or id) and pid.
@@ -49,6 +51,9 @@ class PageSpec {
 
   /// The private messages with [other].
   new conversation(Info other) : this(PageKind.conversation, board: other.id, label: other.username);
+
+  /// The images and videos of [user].
+  new media(Info user) : this(PageKind.media, board: user.id, label: user.username);
 
   /// Null if [json] is not one of a spec.
   static PageSpec? decode(String json) {
@@ -103,11 +108,12 @@ class PageSpec {
     PageKind.users => DirectoryPage.users(key: key),
     PageKind.projects => DirectoryPage.projects(key: key),
     PageKind.newProject => ProjectFormPage(key: key),
-    PageKind.conversation => ConversationPage(key: key, other: _other),
+    PageKind.conversation => ConversationPage(key: key, other: _user),
+    PageKind.media => MediaPage(key: key, user: _user),
   };
 
-  /// What is known of the other user before the messages load.
-  Info get _other =>
+  /// The user, as far as the spec knows: the id and the username.
+  Info get _user =>
       Info(id: board as int, name: '', username: label, website: '', image: '', closed: false, type: BoardType.user);
 
   Widget _people(Key key) {

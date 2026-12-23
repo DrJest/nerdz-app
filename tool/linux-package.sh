@@ -5,7 +5,8 @@
 #
 #   tar xf nerdz-1.0.6-linux-x64.tar.gz && nerdz/install.sh
 #
-# The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring (Secret Service) at run time.
+# The app needs GTK 3, WebKitGTK 4.1 (the login page), GStreamer with its "good" plugins (the
+# videos: without them they only open in the browser) and a keyring (Secret Service) at run time.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tool/flutter_env.sh

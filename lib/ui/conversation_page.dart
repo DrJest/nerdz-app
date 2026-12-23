@@ -12,6 +12,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
@@ -38,7 +39,7 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
   bool _loading = true;
   bool _hasOlder = false;
   Object? _error;
-  final _text = TextEditingController();
+  final _text = DraftController();
   bool _sending = false;
   StreamSubscription<LiveEvent>? _live;
   late final NotificationCenter _center;
@@ -225,11 +226,14 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
           ...columnActions(context),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(child: _messages(me)),
-          _composer(),
-        ],
+      body: MediaDropTarget.into(
+        _text,
+        child: Column(
+          children: [
+            Expanded(child: _messages(me)),
+            _composer(),
+          ],
+        ),
       ),
     );
   }
@@ -298,13 +302,16 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
                   Expanded(
                     child: SubmitShortcut(
                       onSubmit: _send,
-                      child: TextField(
+                      child: MediaPaste(
                         controller: _text,
-                        minLines: 1,
-                        maxLines: 6,
-                        textCapitalization: TextCapitalization.sentences,
-                        contentInsertionConfiguration: mediaInsertion(context, _text),
-                        decoration: const InputDecoration(hintText: 'Message', isDense: true),
+                        child: TextField(
+                          controller: _text,
+                          minLines: 1,
+                          maxLines: 6,
+                          textCapitalization: TextCapitalization.sentences,
+                          contentInsertionConfiguration: mediaInsertion(context, _text),
+                          decoration: const InputDecoration(hintText: 'Message', isDense: true),
+                        ),
                       ),
                     ),
                   ),

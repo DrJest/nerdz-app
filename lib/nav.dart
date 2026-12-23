@@ -9,7 +9,8 @@ import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/video_page.dart';
-import 'package:nerdz/widgets/image_window.dart';
+import 'package:nerdz/widgets/media_window.dart';
+import 'package:nerdz/widgets/video_player.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -146,9 +147,12 @@ bool _openInternal(BuildContext context, Uri uri) {
 
 const _openableSchemes = {'http', 'https', 'mailto'};
 
-/// The videos of the media host are WebM: only the Android player reads them (not the one of iOS,
-/// and Linux has none). Elsewhere they play in the browser.
-bool get _playsVideos => defaultTargetPlatform == TargetPlatform.android;
+/// The videos of the media host are WebM: the players of Android and of Linux (LinuxVideoPlayer)
+/// read them, not the one of iOS. Elsewhere they play in the browser.
+bool get playsVideos => switch (defaultTargetPlatform) {
+  TargetPlatform.android || TargetPlatform.linux => true,
+  _ => false,
+};
 
 /// Opens a link: what is on NERDZ in the app (a video of the media host too, unless [inBrowser]),
 /// the rest in the browser.
@@ -162,7 +166,11 @@ Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false})
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
     return;
   }
-  if (!inBrowser && _playsVideos && mediaVideoId(u) != null) {
+  if (!inBrowser && playsVideos && mediaVideoId(u) != null) {
+    if (isWide(context)) {
+      await showVideoWindow(context, u);
+      return;
+    }
     await push<void>(context, VideoPage(url: u));
     return;
   }

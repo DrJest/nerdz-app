@@ -6,7 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:provider/provider.dart';
 
@@ -14,10 +17,8 @@ import 'package:provider/provider.dart';
 /// comments that the reader can read, each with its post. The user's own are all of them, from
 /// the media host: uploaded, copied, deleted here.
 class MediaPage extends StatefulWidget {
-  const new({super.key, required this.user, required this.mine});
-
+  const new({super.key, required this.user});
   final Info user;
-  final bool mine;
 
   @override
   State<MediaPage> createState() => _MediaPageState();
@@ -35,6 +36,7 @@ class _MediaPageState extends State<MediaPage> {
   String _status = '';
 
   NerdzApi get api => context.read<NerdzApi>();
+  late final bool _mine = widget.user.id == context.read<AppState>().myId;
 
   @override
   void initState() {
@@ -54,7 +56,7 @@ class _MediaPageState extends State<MediaPage> {
     });
     try {
       final older = _files.isEmpty ? null : _files.last.id;
-      final page = widget.mine
+      final page = _mine
           ? await api.myMedia(older: older, n: _page)
           : await api.userMedia(widget.user.id, older: older);
       if (!mounted) return;
@@ -100,17 +102,26 @@ class _MediaPageState extends State<MediaPage> {
   Future<void> _upload() async {
     final picked = await FilePicker.pickFiles(type: FileType.media);
     if (picked.isEmpty || !mounted) return;
-    for (var i = 0; i < picked.length; i++) {
-      final p = picked[i];
-      setState(() => _status = '${picked.length > 1 ? '${i + 1}/${picked.length} ' : ''}Uploading ${p.name}…');
+    final files = <MediaSource>[];
+    for (final p in picked) {
+      files.add((name: p.name, length: await p.length() ?? 0, open: p.readAsByteStream));
+    }
+    await _uploadAll(files);
+  }
+
+  Future<void> _uploadAll(List<MediaSource> files) async {
+    // one group at a time
+    if (_status.isNotEmpty) return;
+    for (final (i, f) in files.indexed) {
+      if (!mounted) return;
+      setState(() => _status = '${files.length > 1 ? '${i + 1}/${files.length} ' : ''}Uploading ${f.name}…');
       try {
-        final length = await p.length() ?? 0;
-        final limit = isVideoName(p.name) ? maxVideoBytes : maxImageBytes;
-        if (length > limit) throw ApiException(413, '${p.name}: too large (max ${limit ~/ (1024 * 1024)} MB)');
-        final f = await api.uploadMedia(p.name, length, p.readAsByteStream);
+        final limit = isVideoName(f.name) ? maxVideoBytes : maxImageBytes;
+        if (f.length > limit) throw ApiException(413, '${f.name}: too large (max ${limit ~/ (1024 * 1024)} MB)');
+        final file = await api.uploadMedia(f.name, f.length, f.open);
         if (!mounted) return;
-        setState(() => _files.insert(0, f));
-        if (f.processing) unawaited(_watch(f.id));
+        setState(() => _files.insert(0, file));
+        if (file.processing) unawaited(_watch(file.id));
       } on Object catch (e) {
         if (mounted) showError(context, e);
       }
@@ -181,7 +192,7 @@ class _MediaPageState extends State<MediaPage> {
                 title: const Text('Copy link'),
                 onTap: () => Navigator.pop(c, 'copy'),
               ),
-            if (widget.mine)
+            if (_mine)
               ListTile(
                 leading: Icon(Icons.delete_outline, color: Theme.of(c).colorScheme.error),
                 title: Text('Delete', style: TextStyle(color: Theme.of(c).colorScheme.error)),
@@ -212,11 +223,17 @@ class _MediaPageState extends State<MediaPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _mine ? MediaDropTarget(onDrop: (_, files) => _uploadAll(files), child: _content()) : _content();
+
+  Widget _content() {
     final muted = TextStyle(color: Theme.of(context).hintColor, fontSize: 12.5);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.mine ? 'My media' : 'Media of ${widget.user.username}')),
-      floatingActionButton: widget.mine
+      appBar: AppBar(
+        title: ColumnTitle(_mine ? 'My media' : 'Media of ${widget.user.username}'),
+        actions: columnActions(context),
+      ),
+      floatingActionButton: _mine
           ? FloatingActionButton(
               tooltip: 'Upload images or videos',
               onPressed: _status.isEmpty ? _upload : null,
@@ -228,7 +245,7 @@ class _MediaPageState extends State<MediaPage> {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            if (widget.mine)
+            if (_mine)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
@@ -260,9 +277,7 @@ class _MediaPageState extends State<MediaPage> {
                   icon: _error == null ? Icons.photo_library_outlined : Icons.error_outline,
                   message: _error != null
                       ? '$_error'
-                      : (widget.mine
-                            ? 'You have not uploaded anything yet'
-                            : 'No images or videos in public posts yet'),
+                      : (_mine ? 'You have not uploaded anything yet' : 'No images or videos in public posts yet'),
                   onRetry: _error == null ? null : () => _load(reset: true),
                 ),
               )
