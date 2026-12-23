@@ -1,0 +1,1 @@
+Images and videos: a post, comment or message is not sent while one of its uploads is still in progress; the app asks to wait for it to finish, instead of publishing the placeholder.
