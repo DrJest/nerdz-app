@@ -8,6 +8,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:nerdz/bbcode/markdown.dart';
+import 'package:nerdz/config.dart';
 
 /// Tags that have a closing tag.
 const pairedTags = {
@@ -398,6 +399,12 @@ String notificationPreview(String escaped) {
     s = '${String.fromCharCodes(s.runes.take(previewLength - 1)).trimRight()}…';
   }
   return s;
+}
+
+/// The id of a video of the media host ([Config.mediaUrl]) from its address, `<id>.webm`.
+String? mediaVideoId(String url) {
+  final base = RegExp.escape(Config.mediaUrl.replaceFirst(RegExp(r'/+$'), ''));
+  return RegExp('^$base/([0-9A-Za-z]{7})\\.webm\$').firstMatch(url.trim())?[1];
 }
 
 /// The id of a YouTube video from one of its URLs.

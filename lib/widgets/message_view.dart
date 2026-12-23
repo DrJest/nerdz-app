@@ -254,6 +254,19 @@ class _Builder {
     }
   }
 
+  /// A video: of the media host, or of YouTube (its id, or one of its addresses); else a link.
+  void video(String url, TextStyle style) {
+    final media = mediaVideoId(url);
+    final id = youtubeId(url);
+    if (media != null) {
+      block(MediaVideo(id: media, url: url));
+    } else if (id != null) {
+      block(_Video(id: id, url: url.startsWith('http') ? url : 'https://www.youtube.com/watch?v=$id'));
+    } else {
+      link(url, style, () => openUrl(context, url));
+    }
+  }
+
   void link(String label, TextStyle style, VoidCallback onTap) {
     spans.add(
       TextSpan(
@@ -336,13 +349,7 @@ class _Builder {
         final url = t.text.trim();
         block(_Image(url));
       case 'yt' || 'youtube' || 'video':
-        final url = t.text.trim();
-        final id = youtubeId(url);
-        if (id != null) {
-          block(_Video(id: id, url: url.startsWith('http') ? url : 'https://www.youtube.com/watch?v=$id'));
-        } else {
-          link(url, style, () => openUrl(context, url));
-        }
+        video(t.text.trim(), style);
       case 'twitter' || 'music' || 'gist':
         final v = t.text.trim();
         final url = t.name == 'gist' && !v.startsWith('http') ? 'https://gist.github.com/$v' : v;
@@ -557,6 +564,40 @@ class _Video extends StatelessWidget {
                 errorWidget: (_, _, _) => Container(color: Colors.black),
               ),
               const Center(child: Icon(Icons.play_circle_fill, size: 64, color: Colors.white)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A video of the media host: its poster with the play button; it plays in the browser (as the
+/// YouTube videos do), that plays WebM.
+class MediaVideo extends StatelessWidget {
+  const new({super.key, required this.id, required this.url});
+  final String id;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = url.substring(0, url.length - '$id.webm'.length);
+    return GestureDetector(
+      onTap: () => openUrl(context, url),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 420),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CachedNetworkImage(
+                imageUrl: '$base$id.poster.webp',
+                fit: BoxFit.contain,
+                placeholder: (_, _) => Container(color: Colors.black, height: 200),
+                errorWidget: (_, _, _) => Container(color: Colors.black, height: 200),
+              ),
+              const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
             ],
           ),
         ),

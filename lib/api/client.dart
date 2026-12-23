@@ -124,6 +124,11 @@ class NerdzApi {
       await _refresh();
       return await _send(method, path, query: query, body: body, retry: false);
     }
+    return _parse(response);
+  }
+
+  /// The data of an answer of the API (and of the media host, that answers the same way).
+  dynamic _parse(http.Response response) {
     dynamic json;
     try {
       json = jsonDecode(utf8.decode(response.bodyBytes));
@@ -449,5 +454,36 @@ class NerdzApi {
       'olderType': older == null ? null : (older.isProject ? 'project' : 'user'),
     });
     return _list(data, Post.fromJson);
+  }
+
+  // ---- media (the media host, nerdzeu/nerdz-media: /v1/media) --------------------------------
+
+  /// The user's own files, all of them (also the ones no post shows), newest first.
+  Future<List<MediaFile>> myMedia({String? older, int n = 30}) async =>
+      _list(await get('/media', {'n': n, 'older': older}), MediaFile.fromJson);
+
+  /// The files of user [id] in the posts and comments the current user can read, with the post.
+  Future<List<MediaFile>> userMedia(int id, {String? older, int n = 24}) async =>
+      _list(await get('/users/$id/media', {'n': n, 'older': older}), MediaFile.fromJson);
+
+  Future<MediaFile> mediaFile(String id) async => MediaFile.fromJson(_obj(await get('/media/$id')));
+
+  Future<void> deleteMedia(String id) => delete('/media/$id');
+
+  /// Uploads a file of [length] bytes, read by [open] (called again if the token must be renewed):
+  /// an image is ready at once, a video is [MediaFile.processing] until converted ([mediaFile]).
+  Future<MediaFile> uploadMedia(String name, int length, Stream<List<int>> Function() open, {bool retry = true}) async {
+    final token = await accessToken();
+    final request = http.MultipartRequest('POST', _uri('/media'))
+      ..headers['Authorization'] = 'Bearer $token'
+      ..headers['Accept'] = 'application/json'
+      ..files.add(http.MultipartFile('file', open(), length, filename: name));
+    // up to 100 MB, on a mobile connection
+    final response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(minutes: 10)));
+    if (response.statusCode == 401 && retry) {
+      await _refresh();
+      return await uploadMedia(name, length, open, retry: false);
+    }
+    return MediaFile.fromJson(_obj(_parse(response)));
   }
 }

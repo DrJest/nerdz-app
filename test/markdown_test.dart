@@ -114,6 +114,17 @@ void main() {
     expect(() => tagOf(parseMarkdown('see $url'), 'video'), throwsStateError);
   });
 
+  test('a video of the media host alone on its line is its player', () {
+    const url = '${Config.mediaUrl}/h5VNsYU.webm';
+    expect(mediaVideoId(url), 'h5VNsYU');
+    expect(tagOf(parseMarkdown(url), 'video').text, url);
+    expect(() => tagOf(parseMarkdown('see $url'), 'video'), throwsStateError);
+    // images, posters and other hosts are not videos
+    expect(mediaVideoId('${Config.mediaUrl}/h5VNsYU.webp'), isNull);
+    expect(mediaVideoId('${Config.mediaUrl}/h5VNsYU.poster.webp'), isNull);
+    expect(mediaVideoId('https://example.com/h5VNsYU.webm'), isNull);
+  });
+
   test('the format of the server, from the headers of the API', () {
     MessageFormat.observe(200, {'x-nerdz-message-format': 'markdown'});
     expect(MessageFormat.markdown, isTrue);

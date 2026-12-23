@@ -624,3 +624,81 @@ class Counts {
 
   int get total => notifications + pms;
 }
+
+/// A file of the media host (nerdzeu/nerdz-media, served from `Config.mediaUrl`): an image
+/// (WebP) or a video (WebM), as GET /v1/media lists the user's own and GET /users/{id}/media
+/// the ones of a user that the reader sees, with the post it is in ([postPid] > 0).
+class MediaFile {
+  new({
+    required this.id,
+    required this.type,
+    required this.status,
+    required this.url,
+    required this.thumbnail,
+    required this.poster,
+    required this.width,
+    required this.height,
+    required this.duration,
+    required this.size,
+    required this.createdAt,
+    this.error = '',
+    this.postProject = false,
+    this.postBoard = '',
+    this.postBoardId = 0,
+    this.postPid = 0,
+  });
+
+  factory fromJson(Map<String, dynamic> j) {
+    final post = j['post'] is Map<String, dynamic> ? j['post'] as Map<String, dynamic> : const <String, dynamic>{};
+    return MediaFile(
+      id: _str(j['id']),
+      type: _str(j['type']),
+      status: j.containsKey('status') ? _str(j['status']) : 'ready',
+      url: _str(j['url']),
+      thumbnail: _str(j['thumbnail']),
+      poster: _str(j['poster']),
+      width: _int(j['width']),
+      height: _int(j['height']),
+      duration: j['duration'] is num ? (j['duration'] as num).toDouble() : 0,
+      size: _int(j['size']),
+      createdAt: _time(j['created_at']),
+      error: _str(j['error']),
+      postProject: _bool(post['project']),
+      postBoard: _str(post['board']),
+      postBoardId: _int(post['board_id']),
+      postPid: _int(post['pid']),
+    );
+  }
+
+  final String id;
+
+  /// image or video
+  final String type;
+
+  /// processing (a video being converted), ready or failed
+  final String status;
+  final String url;
+  final String thumbnail;
+  final String poster;
+  final int width;
+  final int height;
+
+  /// Seconds, of a video.
+  final double duration;
+  final int size;
+  final DateTime createdAt;
+  final String error;
+  final bool postProject;
+  final String postBoard;
+  final int postBoardId;
+  final int postPid;
+
+  bool get isVideo => type == 'video';
+  bool get ready => status == 'ready';
+  bool get processing => status == 'processing';
+
+  /// What a message holds to show it: an image in Markdown, a video as its link (alone on its
+  /// line, the player); in BBCode, before the Markdown, `[img]` and `[video]`.
+  String markup({required bool markdown}) =>
+      isVideo ? (markdown ? url : '[video]$url[/video]') : (markdown ? '![]($url)' : '[img]$url[/img]');
+}

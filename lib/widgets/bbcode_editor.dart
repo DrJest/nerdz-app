@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 
@@ -93,9 +96,10 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
         'Link',
         () => _ask('Link', 'https://…', (v) => md ? _wrap('[', '](${_destination(v)})') : _wrap('[url=$v]', '[/url]')),
       ),
+      (Icons.add_photo_alternate_outlined, 'Upload images or videos', () => unawaited(pickAndUpload(context, c))),
       (
         Icons.image_outlined,
-        'Image',
+        'Image from a link',
         () => _ask(
           'Image',
           'https://…/image.png',
@@ -189,6 +193,7 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
             maxLines: null,
             keyboardType: TextInputType.multiline,
             textCapitalization: TextCapitalization.sentences,
+            contentInsertionConfiguration: mediaInsertion(context, c),
             decoration: InputDecoration(hintText: widget.hint),
           ),
         if (!_preview) MentionSuggestions(controller: c),
