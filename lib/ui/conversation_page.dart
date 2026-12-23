@@ -37,7 +37,13 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
   /// Newest first: the list is reversed.
   final _pms = <Pm>[];
   bool _loading = true;
+
+  /// Until the server has no more.
   bool _hasOlder = false;
+  bool _loadingOlder = false;
+
+  /// The older ones did not load: a button tries again.
+  bool _olderFailed = false;
   Object? _error;
   final _text = DraftController();
   bool _sending = false;
@@ -91,10 +97,8 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
       final latest = await api.conversation(_other.id);
       if (!mounted) return;
       setState(() {
-        final known = _pms.map((p) => p.pmid).toSet();
-        if (_pms.isEmpty) _hasOlder = latest.length >= 30;
-        _pms.insertAll(0, latest.where((p) => !known.contains(p.pmid)));
-        _pms.sort((a, b) => b.pmid.compareTo(a.pmid));
+        if (_pms.isEmpty) _hasOlder = latest.isNotEmpty;
+        _merge(latest);
         _other = latest.expand((p) => [p.from, p.to]).where((u) => u.id == _other.id).firstOrNull ?? _other;
         _loading = false;
         _error = null;
@@ -111,19 +115,44 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
     }
   }
 
+  /// Adds the ones of [pms] that are not there yet. Returns whether there were any.
+  bool _merge(List<Pm> pms) {
+    final known = _pms.map((p) => p.pmid).toSet();
+    final added = pms.where((p) => !known.contains(p.pmid)).toList();
+    _pms
+      ..addAll(added)
+      ..sort((a, b) => b.pmid.compareTo(a.pmid));
+    return added.isNotEmpty;
+  }
+
   Future<void> _loadOlder() async {
-    if (_pms.isEmpty) return;
+    if (!mounted || _pms.isEmpty || _loadingOlder) return;
+    _loadingOlder = true;
+    if (_olderFailed) setState(() => _olderFailed = false);
     try {
       final older = await api.conversation(_other.id, older: _pms.last.pmid);
-      if (mounted) {
-        setState(() {
-          _pms.addAll(older);
-          _hasOlder = older.length >= 30;
-        });
-      }
+      if (mounted) setState(() => _hasOlder = _merge(older));
     } on Object catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      setState(() => _olderFailed = true);
+      showError(context, e);
+    } finally {
+      _loadingOlder = false;
     }
+  }
+
+  /// Above the oldest message: it is built when the list gets near it, and loads the older ones.
+  Widget _older() {
+    if (_olderFailed) {
+      return Center(
+        child: TextButton(onPressed: _loadOlder, child: const Text('Load older messages')),
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadOlder());
+    return const Padding(
+      padding: EdgeInsets.all(12),
+      child: Center(child: SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))),
+    );
   }
 
   Future<void> _send() async {
@@ -251,14 +280,12 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
   Widget _list(int me, double width) {
     return ListView.builder(
       reverse: true,
+      // the older messages load before the top is in sight
+      scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: _pms.length + (_hasOlder ? 1 : 0),
       itemBuilder: (context, i) {
-        if (i == _pms.length) {
-          return Center(
-            child: TextButton(onPressed: _loadOlder, child: const Text('Load older messages')),
-          );
-        }
+        if (i == _pms.length) return _older();
         final pm = _pms[i];
         final mine = pm.from.id == me;
         final newDay = i == _pms.length - 1 || !_sameDay(_pms[i + 1].time, pm.time);

@@ -68,6 +68,10 @@ class _FakeApi extends NerdzApi {
   bool manyComments = false;
   bool manyMessages = false;
 
+  /// The messages of the conversations, when they come in pages of 10.
+  int pagedMessages = 0;
+  bool failsOlder = false;
+
   /// Written by the tests, by pid.
   final written = <int, List<Comment>>{};
 
@@ -177,6 +181,22 @@ class _FakeApi extends NerdzApi {
 
   @override
   Future<List<Pm>> conversation(int other, {int? older, int n = 30}) async {
+    if (pagedMessages > 0) {
+      if (older != null && failsOlder) throw ApiException(0, 'offline');
+      final newest = (older ?? pagedMessages + 1) - 1;
+      return [
+        for (var i = newest; i > max(0, newest - 10); i--)
+          Pm.fromJson({
+            'pmid': i,
+            'from': _info(other, _names[other]!),
+            'to': _info(1, 'tester'),
+            'message': 'message number $i',
+            'time': '2026-12-13T09:10:00Z',
+          }),
+      ];
+    }
+    // all of them are in the first page
+    if (older != null) return [];
     read.add(_names[other]!);
     return [
       for (final (i, mine) in [
@@ -1227,6 +1247,51 @@ void main() {
     await open();
     expect(window, findsNothing);
     expect(rootRoutes.pages, hasLength(pages + 1));
+  });
+
+  testWidgets('the older messages load when the list gets near the top', (tester) async {
+    for (final size in [_wide, _narrow]) {
+      final api = await _start(tester, size: size);
+      api.pagedMessages = 95;
+      final spec = PageSpec.conversation(Info.fromJson(_info(2, 'ada')));
+      unawaited(open<void>(tester.element(find.text('text of post 9')), spec));
+      await tester.pumpAndSettle();
+      final page = find.byType(ConversationPage);
+      final list = tester.state<ScrollableState>(
+        find.descendant(of: page, matching: find.byType(Scrollable)).hitTestable().first,
+      );
+      expect(find.text('message number 95'), findsOneWidget);
+      expect(list.position.pixels, 0);
+
+      // they do not move what is being read
+      final extent = list.position.maxScrollExtent;
+      list.position.jumpTo(extent - 100);
+      await tester.pump();
+      final bubble = find.descendant(of: page, matching: find.textContaining('message number')).hitTestable().first;
+      final shown = find.text(tester.widget<Text>(bubble).textSpan!.toPlainText());
+      final at = tester.getTopLeft(shown);
+      await tester.pumpAndSettle();
+      expect(list.position.maxScrollExtent, greaterThan(extent));
+      expect(tester.getTopLeft(shown), at);
+
+      api.failsOlder = true;
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final retry = find.text('Load older messages');
+      expect(retry, findsOneWidget);
+      api.failsOlder = false;
+      await _tap(tester, retry);
+      expect(retry, findsNothing);
+
+      for (var i = 0; i < 20 && find.text('message number 1').evaluate().isEmpty; i++) {
+        list.position.jumpTo(list.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+      }
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(find.text('message number 1'), findsOneWidget);
+      expect(find.descendant(of: page, matching: find.byType(CircularProgressIndicator)), findsNothing);
+    }
   });
 
   group('files of the other apps', () {
