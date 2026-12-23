@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:nerdz/api/auth.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/ui/account_settings_page.dart';
 
 Map<String, dynamic> _info(int id, String username, {String type = 'user'}) => {
@@ -278,5 +279,35 @@ void main() {
       expect(requests[1].query, {'order': 'name', 'offset': '0', 'n': '30'});
       expect(requests[2].path, '/search/trends');
     });
+  });
+
+  test('the media host does not name the format of the messages, and does not change it', () async {
+    addTearDown(() => MessageFormat.markdown = false);
+    final media = {'id': 'h5VNsYU', 'type': 'video', 'status': 'ready', 'url': 'https://i.nerdz.eu/h5VNsYU.webm'};
+    final api = NerdzApi(
+      client: MockClient((r) async {
+        final host = r.url.path.startsWith('/v1/media');
+        final data = switch (r.url.path) {
+          '/v1/media' => [media],
+          '/v1/media/h5VNsYU' => media,
+          _ => <Object>[],
+        };
+        return http.Response(
+          jsonEncode({'success': true, 'data': data}),
+          200,
+          headers: {if (!host) MessageFormat.header: 'markdown'},
+        );
+      }),
+      store: _MemoryStore(),
+    );
+    await api.setTokens(Tokens('a', 'r', DateTime.now().add(const Duration(hours: 1))));
+    await api.userMedia(1);
+    expect(MessageFormat.markdown, isTrue);
+    // asked again and again while a video is converted
+    final video = await api.mediaFile('h5VNsYU');
+    expect(video.markup(markdown: MessageFormat.markdown), 'https://i.nerdz.eu/h5VNsYU.webm');
+    await api.myMedia();
+    await api.deleteMedia('h5VNsYU');
+    expect(MessageFormat.markdown, isTrue);
   });
 }
