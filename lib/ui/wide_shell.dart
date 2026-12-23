@@ -13,6 +13,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/mouse_back.dart';
 import 'package:nerdz/widgets/primary_selection.dart';
 import 'package:nerdz/widgets/title_bar.dart';
 import 'package:provider/provider.dart';
@@ -86,7 +87,8 @@ class _WideShellState extends State<WideShell> {
     final deck = context.watch<Deck>();
     _settingsOpened |= deck.view == DeckView.settings;
     return PopScope(
-      canPop: false,
+      // behind the narrow layout it has no say
+      canPop: !isWide(context),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_back(deck));
       },
@@ -183,9 +185,12 @@ class _Nested extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ClipRect(
-    child: Navigator(
-      key: navigatorKey,
-      onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => child),
+    child: MouseBack(
+      navigator: navigatorKey,
+      child: Navigator(
+        key: navigatorKey,
+        onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => child),
+      ),
     ),
   );
 }
@@ -666,10 +671,13 @@ class _Column extends StatelessWidget {
               child: _MiddleClick(
                 onHeader: () => unawaited(closeColumn(context, deck, column)),
                 child: ClipRect(
-                  child: Navigator(
-                    key: column.navigator,
-                    observers: [column.routes],
-                    onGenerateInitialRoutes: (_, _) => column.initial,
+                  child: MouseBack(
+                    navigator: column.navigator,
+                    child: Navigator(
+                      key: column.navigator,
+                      observers: [column.routes],
+                      onGenerateInitialRoutes: (_, _) => column.initial,
+                    ),
                   ),
                 ),
               ),

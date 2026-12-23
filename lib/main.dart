@@ -9,6 +9,7 @@ import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/login_page.dart';
 import 'package:nerdz/ui/shell.dart';
+import 'package:nerdz/widgets/mouse_back.dart';
 import 'package:nerdz/widgets/page_keys.dart';
 import 'package:nerdz/widgets/primary_selection.dart';
 import 'package:nerdz/widgets/restart_bar.dart';
@@ -56,7 +57,13 @@ class NerdzApp extends StatelessWidget {
       themeMode: app.themeMode,
       builder: (_, child) => TitleBarTheme(
         child: RestartBar(
-          child: PrimarySelection(child: PageKeys(child: child!)),
+          child: PrimarySelection(
+            child: MouseBack(
+              navigator: navigatorKey,
+              onlyNarrow: true,
+              child: PageKeys(child: child!),
+            ),
+          ),
         ),
       ),
       home: switch (app.status) {

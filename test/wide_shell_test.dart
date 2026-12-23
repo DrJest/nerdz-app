@@ -16,6 +16,7 @@ import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/account_settings_page.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/feed_page.dart';
 import 'package:nerdz/ui/login_page.dart';
@@ -28,6 +29,7 @@ import 'package:nerdz/ui/settings_page.dart';
 import 'package:nerdz/ui/shell.dart';
 import 'package:nerdz/widgets/logo.dart';
 import 'package:nerdz/widgets/media_drop.dart';
+import 'package:nerdz/widgets/mouse_back.dart';
 import 'package:nerdz/widgets/page_keys.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:nerdz/widgets/tour.dart';
@@ -292,7 +294,11 @@ Future<_FakeApi> _start(WidgetTester tester, {Size size = _wide, bool tour = fal
         navigatorObservers: [rootRoutes],
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.dark),
-        builder: (_, child) => PageKeys(child: child!),
+        builder: (_, child) => MouseBack(
+          navigator: navigatorKey,
+          onlyNarrow: true,
+          child: PageKeys(child: child!),
+        ),
         home: const Shell(),
       ),
     ),
@@ -852,6 +858,73 @@ void main() {
     await back();
     expect(_posts, findsNothing);
   });
+
+  testWidgets('back in the narrow layout does not touch the hidden columns', (tester) async {
+    await _start(tester);
+    await _tap(tester, _button('Notifications'));
+    final deck = tester.element(find.byType(NavigationRail)).read<Deck>();
+    _resize(tester, _narrow);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(deck.pane, DeckPane.notifications);
+  });
+
+  for (final platform in [TargetPlatform.linux, TargetPlatform.android]) {
+    testWidgets('the back button of the mouse leaves the page, in the narrow layout', (tester) async {
+      await _start(tester, size: _narrow);
+      Future<void> back() async {
+        await tester.tapAt(const Offset(200, 400), buttons: kBackMouseButton, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+
+      await _tap(tester, find.text('text of post 9'));
+      expect(_posts, findsOneWidget);
+      await back();
+      // on Android the system does it: here it would go back twice
+      expect(_posts, platform == TargetPlatform.linux ? findsNothing : findsOneWidget);
+      if (platform == TargetPlatform.android) return;
+      // nothing to leave
+      await back();
+      expect(find.byType(FeedPage), findsOneWidget);
+      _resize(tester, _wide);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('text of post 9'));
+      await back();
+      expect(_posts, findsOneWidget);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('the back button of the mouse goes back in the column under it', (tester) async {
+    await _start(tester);
+    Future<void> back(Finder over) async {
+      await tester.tapAt(tester.getCenter(over), buttons: kBackMouseButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    final profile = find.byType(ProfilePage);
+    openUser(tester.element(_card(9)), 2);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.descendant(of: profile, matching: find.text('text of post 22')));
+    expect(_column(22), findsOneWidget);
+    expect(profile, findsNothing);
+    // the home has nowhere to go
+    await back(find.byType(FeedPage));
+    expect(_column(22), findsOneWidget);
+    await back(_column(22));
+    expect(_column(22), findsNothing);
+    expect(profile, findsOneWidget);
+    // the first page of the column stays
+    await back(profile);
+    expect(profile, findsOneWidget);
+
+    await _tap(tester, _button('Settings'));
+    await _tap(tester, find.text('Blacklist and whitelist'));
+    expect(find.byType(UserListsPage), findsOneWidget);
+    await back(find.byType(UserListsPage));
+    expect(find.byType(UserListsPage), findsNothing);
+    expect(find.byType(SettingsPage), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('a persistent search comes back with its last text', (tester) async {
     await _start(tester);
