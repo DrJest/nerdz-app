@@ -1,0 +1,1 @@
+Images and videos: upload them from the posts, comments and private messages (also pasting from the keyboard), with location, camera and other metadata removed. Videos uploaded to NERDZ show their poster with a play button. The profiles have a Media page with the images and videos of the posts you can read; yours shows all your files, and lets you delete them.
