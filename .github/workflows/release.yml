@@ -226,11 +226,10 @@ jobs:
   ios:
     name: iOS (TestFlight)
     if: github.event_name == 'push' || inputs.job == 'ios'
-    # Intel: the hosted arm64 runners (macos-latest) are often out of capacity, and the job is
-    # cancelled before it starts
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     environment: release
-    # a problem of the iOS job must not fail the release of the Android app
+    # the hosted macOS runners are often out of capacity and the job is cancelled before it starts:
+    # that must not fail the release of the Android app
     continue-on-error: true
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
