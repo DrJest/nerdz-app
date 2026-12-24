@@ -1,1 +1,3 @@
 #include "Generated.xcconfig"
+// written by tool/ios-release.sh, for the builds of the App Store
+#include? "Signing.xcconfig"

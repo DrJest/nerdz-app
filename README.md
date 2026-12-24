@@ -72,7 +72,7 @@ To enable push:
 1. Create a Firebase project with the Android app `eu.nerdz.app` and the iOS app `eu.nerdz.app`.
 2. Build with `--dart-define=FCM_API_KEY=… FCM_APP_ID=… FCM_SENDER_ID=… FCM_PROJECT_ID=…`.
 3. Give the API the service account JSON.
-4. iOS also needs an APNs key uploaded to Firebase and the Push Notifications capability.
+4. iOS also needs an APNs key uploaded to Firebase, and the `FCM_API_KEY` and `FCM_APP_ID` of the iOS app of Firebase. The App Store build has the Push Notifications capability (`ios/Runner/Release.entitlements`).
 
 ## Development
 
@@ -176,6 +176,39 @@ Upload the bundle in the Play Console, together with `build/app/outputs/mapping/
 | `PLAY_TRACK` | variable | optional: the tracks of the upload, comma-separated without spaces (the upload action does not trim them), e.g. `internal,alpha`: `alpha` (default: Play's closed testing track), `internal`, the name of a closed track you created, `beta` (open testing) or `production` |
 
 The Play API cannot create an app's first release: upload the first bundle by hand. Until the app is published, uploads must stay drafts (the default); then set `PLAY_RELEASE_STATUS` to `completed` so they go out to the testers at once. Releases go to the tracks in `PLAY_TRACK`, by default straight to the closed testers; from there they are promoted, by hand in the Play Console, to production.
+
+### Releasing to the App Store
+
+On every `vX.Y.Z` tag the `ios` job of the release workflow builds the app with `tool/ios-release.sh`, signs it and uploads it to App Store Connect, where it appears in TestFlight. From there it is submitted to the review by hand. Without `IOS_DISTRIBUTION_CERTIFICATE_BASE64` the job only checks that the app builds.
+
+**Once**, with an account of the Apple Developer Program:
+
+1. On [developer.apple.com](https://developer.apple.com/account/resources/identifiers/list), Identifiers → **+** → App IDs → App: bundle ID (explicit) `eu.nerdz.app`, with the **Push Notifications** capability.
+2. On [App Store Connect](https://appstoreconnect.apple.com/apps), Apps → **+** → New App: iOS, that bundle ID. The number in App Information → Apple ID is `IOS_APP_APPLE_ID`.
+3. In Xcode, Settings → Accounts → Manage Certificates → **+** → Apple Distribution, unless there is one already. Then in Keychain Access → My Certificates, export "Apple Distribution: …" as a `.p12` with a password.
+4. On developer.apple.com, Profiles → **+** → Distribution → **App Store Connect**: that App ID, that certificate. Download the `.mobileprovision`.
+5. On App Store Connect, Users and Access → Integrations → App Store Connect API → Team Keys → **+**, with the **Developer** role, which can upload builds. The `.p8` can be downloaded only once.
+6. In TestFlight, create a group of internal testers with automatic distribution: they get every build.
+
+Settings → Environments → `release`:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `IOS_DISTRIBUTION_CERTIFICATE_BASE64` | secret | `base64 -i distribution.p12` |
+| `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | secret | the password of the `.p12` |
+| `IOS_PROVISIONING_PROFILE_BASE64` | secret | `base64 -i nerdz.mobileprovision` |
+| `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` | secrets | the ids shown next to the API key |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | secret | the content of the `.p8` |
+| `IOS_APP_APPLE_ID` | variable | the numeric Apple ID of the app |
+| `FCM_IOS_API_KEY`, `FCM_IOS_APP_ID` | secrets | optional: push notifications, from the iOS app of Firebase; `FCM_SENDER_ID` and `FCM_PROJECT_ID` are those of Android |
+
+`NERDZ_CLIENT_ID` is the variable of the Android release. The certificate and the API key are valid for every app of the Apple account: keep them in the `release` environment, limited to the `v*` tags and to `master` (Deployment branches and tags), not in the secrets of the repository.
+
+The certificate and the profile last one year: then repeat steps 3 and 4 and replace their three secrets. The apps already on the App Store keep working.
+
+**From a Mac**, with the certificate in the keychain and `release.json` filled in with the iOS values of Firebase: `tool/ios-release.sh --profile nerdz.mobileprovision` writes the `.ipa` in `build/ios/ipa/`, to upload with Apple's Transporter.
+
+If an upload fails, run the workflow by hand with the tag and `ios`. App Store Connect refuses a build number it has already seen, so a build that was uploaded needs a new version.
 
 ### F-Droid
 
