@@ -12,6 +12,7 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
 - **Posts**
   - Full BBCode rendering: bold, italic, underline, strike, links, images, videos, code with syntax highlighting and a copy button, quotes, spoilers, lists, alignment, `[user]`, `[project]`, `#hashtags`; long posts collapse.
   - The videos uploaded to NERDZ play in the app on Android and Linux, in the browser on the other systems (they are WebM). In the wide layout they play inside the post, or in a window.
+  - The video files of other hosts (mp4, mov...) play in the same way on Android, and on Linux when GStreamer has the decoders of H.264 and AAC (gst-libav, or the "bad" plugins); without them they open in the browser, and a bar says so once.
   - Vote, bookmark, share, copy the link, open it in the browser.
   - Lurk, lock notifications (author), edit, delete, close and reopen the comments.
   - Who voted, and the history of the edits.
@@ -218,7 +219,7 @@ tar xf nerdz-X.Y.Z-linux-x64.tar.gz && nerdz/install.sh
 
 The window has a title bar of its own, in the colours of the app; Settings → System title bar goes back to the one of the desktop (kept in `~/.config/eu.nerdz.app/window.ini`, with the size of the window, and read when the app starts: a bar offers to restart it).
 
-The app needs GTK 3, WebKitGTK 4.1 (the login page), GStreamer with its "good" plugins (the videos: `gstreamer1.0-plugins-good`), the Noto Color Emoji font (the emojis: `fonts-noto-color-emoji`) and a keyring that implements the Secret Service (GNOME Keyring, KWallet, KeePassXC), where it keeps the login. `tool/linux-package.sh` builds the same tarball locally; building needs `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev` (Debian/Ubuntu names).
+The app needs GTK 3, WebKitGTK 4.1 (the login page), GStreamer with its "good" plugins (the videos: `gstreamer1.0-plugins-good`; the ones of other hosts need `gstreamer1.0-libav` too, or they open in the browser), the Noto Color Emoji font (the emojis: `fonts-noto-color-emoji`) and a keyring that implements the Secret Service (GNOME Keyring, KWallet, KeePassXC), where it keeps the login. `tool/linux-package.sh` builds the same tarball locally; building needs `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev` (Debian/Ubuntu names).
 
 ## Code
 

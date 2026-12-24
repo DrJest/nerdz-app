@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
+import 'package:nerdz/widgets/notice_bar.dart';
 import 'package:nerdz/widgets/title_bar.dart';
 
 /// The settings changed since the app started that apply only after a restart.
@@ -56,35 +57,12 @@ class RestartBar extends StatelessWidget {
     );
   }
 
-  Widget _bar() => Material(
+  Widget _bar() => NoticeBar(
     color: _color,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          const Icon(Icons.restart_alt, color: Colors.white),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: const Text(
-                'Restart the app to apply the new settings',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              backgroundColor: _color,
-              foregroundColor: Colors.white,
-              side: const BorderSide(color: Colors.white),
-            ),
-            onPressed: () => unawaited(_restart()),
-            child: const Text('Restart'),
-          ),
-        ],
-      ),
-    ),
+    foreground: Colors.white,
+    icon: Icons.restart_alt,
+    text: 'Restart the app to apply the new settings',
+    action: 'Restart',
+    onAction: () => unawaited(_restart()),
   );
 }

@@ -17,6 +17,10 @@ class LinuxVideoPlayer extends VideoPlayerPlatform {
 
   static void register() => VideoPlayerPlatform.instance = LinuxVideoPlayer();
 
+  /// Whether the installed plugins of GStreamer decode the usual video files (H.264 and AAC). The
+  /// "good" ones, that the app needs, only decode the WebM of the media host.
+  static Future<bool> playsFiles() async => await _channel.invokeMethod<bool>('playsFiles') ?? false;
+
   void _onEvent(MethodCall call) {
     final args = call.arguments as Map<Object?, Object?>;
     final events = _events[args['id']! as int];
