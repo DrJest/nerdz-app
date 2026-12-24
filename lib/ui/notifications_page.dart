@@ -11,7 +11,7 @@ import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
 
-/// The notifications: comments, posts on the profile, mentions, followers, projects.
+/// The notifications: comments, posts on the profile, mentions, reactions, votes, followers, projects.
 class NotificationsPage extends StatefulWidget {
   const new({super.key});
 
@@ -134,18 +134,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
         openUser(context, n.fromId ?? n.fromName);
       case 'project_follower' || 'project_member' || 'project_owner':
         openProject(context, n.boardId);
+      case 'pm_reaction':
+        final from = _sender(n);
+        if (from != null) unawaited(openConversation(context, from));
       default:
         if (n.isPost) {
           // to the comment the notification is about: comments and mentions are timed like it
-          final inComments = n.type != 'user_post' && n.type != 'project_post';
-          openPostRef(
-            context,
-            n.boardType,
-            n.boardId,
-            n.pid,
-            boardName: n.boardName,
-            comment: inComments ? (at: n.time, from: n.fromId, fromName: null) : null,
-          );
+          final focus = switch (n.type) {
+            'user_post' || 'project_post' => null,
+            'user_reaction' || 'project_reaction' => PostFocus(hcid: n.hcid == 0 ? null : n.hcid),
+            'user_votes' || 'project_votes' => PostFocus(hcid: n.hcid == 0 ? null : n.hcid, votes: true),
+            _ => PostFocus(at: n.time, from: n.fromId),
+          };
+          openPostRef(context, n.boardType, n.boardId, n.pid, boardName: n.boardName, focus: focus);
         } else if (n.fromId != null) {
           openUser(context, n.fromId!);
         }
@@ -177,6 +178,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return 'You are now the owner of ${n.boardName}';
       case 'user_mention' || 'project_mention':
         return '$who mentioned you in $where';
+      case 'user_reaction' || 'project_reaction':
+        return '$who reacted to your ${n.hcid == 0 ? 'post' : 'comment'} $where';
+      case 'pm_reaction':
+        return '$who reacted to your message';
+      case 'user_votes' || 'project_votes':
+        return 'Your ${n.hcid == 0 ? 'post' : 'comment'} $where received ${n.votes} votes';
     }
     return n.type;
   }
@@ -187,6 +194,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
     'follower' || 'project_follower' => Icons.person_add_alt,
     'project_member' || 'project_owner' => Icons.folder_shared_outlined,
     'user_mention' || 'project_mention' => Icons.alternate_email,
+    'user_reaction' || 'project_reaction' || 'pm_reaction' => Icons.add_reaction_outlined,
+    'user_votes' || 'project_votes' => Icons.thumbs_up_down_outlined,
     _ => Icons.notifications_none,
   };
 
@@ -270,6 +279,11 @@ class _HeaderRow extends StatelessWidget {
   }
 }
 
+/// The user [n] comes from.
+Info? _sender(NotificationItem n) => n.fromId == null
+    ? null
+    : Info(id: n.fromId!, name: '', username: n.fromName, website: '', image: '', closed: false, type: BoardType.user);
+
 class _NotificationTile extends StatelessWidget {
   const new({required this.item, required this.text, required this.icon, required this.onTap});
   final NotificationItem item;
@@ -282,17 +296,7 @@ class _NotificationTile extends StatelessWidget {
     final n = item;
     final nc = context.nc;
     final scheme = Theme.of(context).colorScheme;
-    final from = n.fromId == null
-        ? null
-        : Info(
-            id: n.fromId!,
-            name: '',
-            username: n.fromName,
-            website: '',
-            image: '',
-            closed: false,
-            type: BoardType.user,
-          );
+    final from = _sender(n);
     return Material(
       color: n.read ? Colors.transparent : scheme.primary.withValues(alpha: .07),
       child: InkWell(

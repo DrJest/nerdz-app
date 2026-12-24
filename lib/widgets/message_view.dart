@@ -11,9 +11,12 @@ import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/bbcode/markdown.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/deck.dart';
+import 'package:nerdz/state/reaction_set.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/widgets/reactions.dart';
 import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:nerdz/widgets/video_player.dart';
+import 'package:provider/provider.dart';
 
 /// Renders a NERDZ message (BBCode, HTML-escaped as stored) as widgets.
 class MessageView extends StatefulWidget {
@@ -79,6 +82,8 @@ class _MessageViewState extends State<MessageView> {
   Widget build(BuildContext context) {
     _disposeRecognizers();
     final base = widget.style ?? Theme.of(context).textTheme.bodyMedium!.copyWith(height: 1.4);
+    // built again when the reactions arrive
+    if (inlineReaction.hasMatch(widget.message)) context.watch<ReactionSet?>()?.need(widget.message);
     final builder = _Builder(context, _recognizers, base)..walk(_nodes, base);
     Widget content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: builder.finish());
     if (widget.selectable) {
@@ -257,7 +262,7 @@ class _Builder {
     if (t.isEmpty) return;
     var last = 0;
     for (final m in linkOrHashtag.allMatches(t)) {
-      if (m.start > last) spans.add(TextSpan(text: t.substring(last, m.start), style: style));
+      if (m.start > last) _words(t.substring(last, m.start), style);
       if (m[1] != null) {
         final url = m[1]!;
         spans.add(
@@ -277,6 +282,35 @@ class _Builder {
           ),
         );
       }
+      last = m.end;
+    }
+    if (last < t.length) _words(t.substring(last), style);
+  }
+
+  /// Text without links: the `:name:` of the reactions are their images.
+  void _words(String t, TextStyle style) {
+    final set = context.read<ReactionSet?>();
+    var last = 0;
+    for (final m in inlineReaction.allMatches(t)) {
+      final image = set?[m[1]!];
+      if (image == null) continue;
+      if (m.start > last) spans.add(TextSpan(text: t.substring(last, m.start), style: style));
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Semantics(
+            label: m[0],
+            excludeSemantics: true,
+            child: Tooltip(
+              message: m[0],
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: (style.fontSize ?? 14) * 5),
+                child: ReactionPicture(image, size: (style.fontSize ?? 14) * 1.6),
+              ),
+            ),
+          ),
+        ),
+      );
       last = m.end;
     }
     if (last < t.length) spans.add(TextSpan(text: t.substring(last), style: style));

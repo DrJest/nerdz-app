@@ -154,8 +154,8 @@ void main() {
       expect(
         t,
         isA<PostTarget>()
-            .having((p) => p.at?.toUtc(), 'at', DateTime.utc(2025, 12, 15, 12, 45, 34, 527, 705))
-            .having((p) => p.username, 'username', 'ada'),
+            .having((p) => p.focus?.at?.toUtc(), 'at', DateTime.utc(2025, 12, 15, 12, 45, 34, 527, 705))
+            .having((p) => p.focus?.fromName, 'fromName', 'ada'),
       );
       final post = NotificationTarget.fromData({
         'type': 'user_post',
@@ -164,12 +164,33 @@ void main() {
         'pid': '6',
         'timestamp': '1765802734',
       });
-      expect(post, isA<PostTarget>().having((p) => p.at, 'at', isNull));
+      expect(post, isA<PostTarget>().having((p) => p.focus, 'focus', isNull));
     });
 
     test('a private message opens the conversation', () {
       final t = NotificationTarget.fromData({'type': 'pm', 'username': 'linus', 'message': 'ping'});
       expect(t, isA<ConversationTarget>());
+    });
+
+    test('a reaction leads to its message; the votes to who voted', () {
+      final reaction = {'type': 'user_reaction', 'username': 'ada', 'profile': 'tester', 'pid': '5', 'message': 'hi'};
+      expect(LiveEvent(reaction).describe(), ('ada reacted to your post', 'hi'));
+      expect(
+        NotificationTarget.fromData(reaction),
+        isA<PostTarget>().having((p) => p.focus?.hcid, 'hcid', isNull).having((p) => p.focus?.votes, 'votes', isFalse),
+      );
+      final votes = {'type': 'project_votes', 'project': 'compilers', 'pid': '1', 'hcid': '9', 'votes': '15'};
+      expect(LiveEvent(votes).describe().$1, 'Your comment received 15 votes');
+      expect(
+        NotificationTarget.fromData(votes),
+        isA<PostTarget>()
+            .having((p) => p.type, 'type', BoardType.project)
+            .having((p) => p.focus?.hcid, 'hcid', 9)
+            .having((p) => p.focus?.votes, 'votes', isTrue),
+      );
+      final pm = {'type': 'pm_reaction', 'username': 'ada'};
+      expect(LiveEvent(pm).describe().$1, 'ada reacted to your message');
+      expect(NotificationTarget.fromData(pm), isA<ConversationTarget>());
     });
 
     test('post keys of the open post', () {

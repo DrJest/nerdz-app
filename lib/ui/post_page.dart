@@ -25,9 +25,9 @@ import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:provider/provider.dart';
 
-/// A page that can scroll to the comment a notification is about.
+/// A page that can show what a notification is about.
 abstract interface class CommentFocus {
-  void focusComment(DateTime at, {int? from, String? fromName});
+  void focusOn(PostFocus focus);
 }
 
 /// A post with its comments.
@@ -37,9 +37,7 @@ class PostPage extends StatefulWidget {
       type = null,
       board = null,
       pid = null,
-      focusAt = null,
-      focusFrom = null,
-      focusFromName = null;
+      focus = null;
 
   /// Only the comments, to show below the post in a list.
   const new inline({super.key, required Post this.post, this.focusComment = false})
@@ -47,18 +45,14 @@ class PostPage extends StatefulWidget {
       type = null,
       board = null,
       pid = null,
-      focusAt = null,
-      focusFrom = null,
-      focusFromName = null;
+      focus = null;
 
   const new ref({
     super.key,
     required BoardType this.type,
     required Object this.board,
     required int this.pid,
-    this.focusAt,
-    this.focusFrom,
-    this.focusFromName,
+    this.focus,
   }) : post = null,
        inline = false,
        focusComment = false;
@@ -70,11 +64,8 @@ class PostPage extends StatefulWidget {
   final int? pid;
   final bool focusComment;
 
-  /// The comment to scroll to: the one a notification is about, written (or last extended) at
-  /// [focusAt] by [focusFrom] (an id) or [focusFromName].
-  final DateTime? focusAt;
-  final int? focusFrom;
-  final String? focusFromName;
+  /// What to show: the comment to scroll to, and who voted.
+  final PostFocus? focus;
 
   @override
   State<PostPage> createState() => _PostPageState();
@@ -103,9 +94,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
 
   /// Comments came while the page was hidden: their notifications are not read yet.
   bool _unread = false;
-  late DateTime? _focusAt = widget.focusAt;
-  late int? _focusFrom = widget.focusFrom;
-  late String? _focusFromName = widget.focusFromName;
+  late PostFocus? _focus = widget.focus;
   final _scroll = AboveFieldScrollController();
   final GlobalKey<State<StatefulWidget>> _focusKey = GlobalKey();
   int? _focusHcid;
@@ -136,10 +125,8 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
   }
 
   @override
-  void focusComment(DateTime at, {int? from, String? fromName}) {
-    _focusAt = at;
-    _focusFrom = from;
-    _focusFromName = fromName;
+  void focusOn(PostFocus focus) {
+    _focus = focus;
     _loadNewest().then((_) => _focusNotified());
   }
 
@@ -207,7 +194,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
       unawaited(_loadMuted());
       await _loadNewest();
       await _markRead();
-      if (_focusAt != null && _focusHcid == null) await _focusNotified();
+      if (_focus != null && _focusHcid == null) await _focusNotified();
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -312,11 +299,14 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
   /// was extended later has a later time; the first comment from then on is the next best.
   /// Mentions in the post itself match no comment: the page stays on the post.
   Comment? _notified() {
-    final at = _focusAt!;
+    final focus = _focus!;
+    if (focus.hcid != null) return _comments.where((c) => c.hcid == focus.hcid).firstOrNull;
+    final at = focus.at;
+    if (at == null) return null;
     bool byAuthor(Comment c) =>
-        (_focusFrom == null && _focusFromName == null) ||
-        c.from.id == _focusFrom ||
-        c.from.username.toLowerCase() == _focusFromName?.toLowerCase();
+        (focus.from == null && focus.fromName == null) ||
+        c.from.id == focus.from ||
+        c.from.username.toLowerCase() == focus.fromName?.toLowerCase();
     for (final c in _comments) {
       if (byAuthor(c) && c.time.difference(at).abs() < const Duration(seconds: 2)) return c;
     }
@@ -329,9 +319,16 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
 
   /// Scrolls to the comment the notification is about, loading older comments until it is there.
   Future<void> _focusNotified() async {
+    final focus = _focus;
+    if (focus == null) return;
+    if (focus.hcid == null && focus.at == null) {
+      if (focus.votes && _post != null) await _showVotes(null);
+      return;
+    }
     var target = _notified();
     for (var page = 0; target == null && page < 5 && _hasOlder && _comments.isNotEmpty; page++) {
-      if (_comments.first.time.isBefore(_focusAt!)) break;
+      final first = _comments.first;
+      if (focus.hcid != null ? first.hcid < focus.hcid! : first.time.isBefore(focus.at!)) break;
       await _loadOlder();
       if (!mounted) return;
       target = _notified();
@@ -353,6 +350,14 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
     Timer(const Duration(seconds: 3), () {
       if (mounted) setState(() => _focusHcid = null);
     });
+    if (focus.votes) await _showVotes(target);
+  }
+
+  /// Who voted the comment [c], or the post.
+  Future<void> _showVotes(Comment? c) async {
+    if (!mounted) return;
+    final p = _post!;
+    await showVotes(context, (api) => c == null ? api.postVotes(p) : api.commentVotes(p, c));
   }
 
   /// Scrolls to the last comment.
@@ -470,7 +475,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
       case 'mute':
         await _mute(c);
       case 'votes':
-        await showVotes(context, (api) => api.commentVotes(p, c));
+        await _showVotes(c);
       case 'reactions':
         await showReactions(context, ReactionTarget.comment(p, c));
       case 'history':
@@ -614,6 +619,7 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MentionSuggestions(controller: _reply),
+              ReactionSuggestions(controller: _reply),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [

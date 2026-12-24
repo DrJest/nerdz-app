@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
+import 'package:nerdz/state/reaction_set.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/reactions.dart';
 import 'package:provider/provider.dart';
 
 /// The mention being typed: an @ at the start of a word, followed by the start of a username, right
@@ -143,4 +145,73 @@ class _MentionSuggestionsState extends State<MentionSuggestions> {
       ),
     );
   }
+}
+
+// two letters at least: :p is a smile
+final _reactionRe = RegExp(r'(?:^|[^\p{L}\p{N}_:]|:[a-z0-9_]{2,32}:):([a-z0-9_]{2,32})$', unicode: true);
+
+/// The `:name` of a reaction being typed in [value], or null: like [mentionQueryOf].
+MentionQuery? reactionQueryOf(TextEditingValue value) {
+  final sel = value.selection;
+  if (!sel.isValid || !sel.isCollapsed) return null;
+  final query = _reactionRe.firstMatch(value.text.substring(0, sel.baseOffset))?[1];
+  return query == null ? null : (start: sel.baseOffset - query.length - 1, query: query);
+}
+
+/// [value] with `:name:` in place of what was typed of it, [q], and the cursor after it.
+TextEditingValue applyReaction(TextEditingValue value, MentionQuery q, String name) {
+  final tag = ':$name: ';
+  var end = q.start + 1 + q.query.length;
+  if (value.text.startsWith(' ', end)) end++;
+  return TextEditingValue(
+    text: value.text.replaceRange(q.start, end, tag),
+    selection: TextSelection.collapsed(offset: q.start + tag.length),
+  );
+}
+
+/// The reactions whose name contains what follows the : being typed in [controller]; tapping one
+/// writes its `:name:`. Place it as [MentionSuggestions].
+class ReactionSuggestions extends StatelessWidget {
+  const new({super.key, required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller,
+    builder: (context, value, _) {
+      final q = reactionQueryOf(value);
+      final set = q == null ? null : context.watch<ReactionSet?>();
+      if (q == null || set == null) return const SizedBox.shrink();
+      final found = set.find(q.query).take(8).toList();
+      if (found.isEmpty) {
+        unawaited(set.refresh());
+        return const SizedBox.shrink();
+      }
+      return TextFieldTapRegion(
+        child: Material(
+          type: MaterialType.transparency,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                for (final image in found)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      key: ValueKey('suggest-${image.name}'),
+                      visualDensity: VisualDensity.compact,
+                      avatar: ReactionPicture(image, size: 18, animated: false),
+                      label: Text(image.name),
+                      onPressed: () => controller.value = applyReaction(controller.value, q, image.name),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

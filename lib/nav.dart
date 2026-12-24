@@ -85,36 +85,31 @@ void openPost(BuildContext context, Post post, {bool focusComment = false}) => o
   page: (key) => PostPage(key: key, post: post, focusComment: focusComment),
 );
 
-/// The comment a notification is about: when it was written, and its author (an id, or a name).
-typedef CommentRef = ({DateTime at, int? from, String? fromName});
+/// What a notification is about, in the page of a post: a comment, by its [hcid], or by when it was
+/// written (or last extended) and its author (an id, or a name); the post itself without them.
+class PostFocus {
+  const new({this.at, this.from, this.fromName, this.hcid, this.votes = false});
 
-/// Opens a post by reference. [boardName] names its page when [board] is an id. The page scrolls
-/// to [comment].
-void openPostRef(
-  BuildContext context,
-  BoardType type,
-  Object board,
-  int pid, {
-  String? boardName,
-  CommentRef? comment,
-}) => open<void>(
-  context,
-  PageSpec.post(type, board, pid, label: boardName ?? ''),
-  page: (key) => PostPage.ref(
-    key: key,
-    type: type,
-    board: board,
-    pid: pid,
-    focusAt: comment?.at,
-    focusFrom: comment?.from,
-    focusFromName: comment?.fromName,
-  ),
-  onExisting: (state) {
-    if (comment != null && state is CommentFocus) {
-      state.focusComment(comment.at, from: comment.from, fromName: comment.fromName);
-    }
-  },
-);
+  final DateTime? at;
+  final int? from;
+  final String? fromName;
+  final int? hcid;
+
+  /// Show who voted it.
+  final bool votes;
+}
+
+/// Opens a post by reference. [boardName] names its page when [board] is an id. The page shows
+/// [focus].
+void openPostRef(BuildContext context, BoardType type, Object board, int pid, {String? boardName, PostFocus? focus}) =>
+    open<void>(
+      context,
+      PageSpec.post(type, board, pid, label: boardName ?? ''),
+      page: (key) => PostPage.ref(key: key, type: type, board: board, pid: pid, focus: focus),
+      onExisting: (state) {
+        if (focus != null && state is CommentFocus) state.focusOn(focus);
+      },
+    );
 
 void openHashtag(BuildContext context, String tag) => open<void>(context, PageSpec.search('#$tag'));
 

@@ -7,6 +7,7 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/reaction_set.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
@@ -214,10 +215,15 @@ class _ReactionPickerState extends State<ReactionPicker> {
   Future<void> _load() async {
     try {
       final images = await api.reactionImages();
-      if (mounted) setState(() => _images = images);
+      if (mounted) _show(images);
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  void _show(List<ReactionImage> images) {
+    setState(() => _images = images);
+    context.read<ReactionSet?>()?.update(images);
   }
 
   Future<void> _upload() async {
@@ -243,10 +249,8 @@ class _ReactionPickerState extends State<ReactionPicker> {
       await api.addReaction(name, file.name, length, file.readAsByteStream);
       final images = await api.reactionImages();
       if (mounted) {
-        setState(() {
-          _images = images;
-          _search.text = name;
-        });
+        _search.text = name;
+        _show(images);
       }
     } on Object catch (e) {
       if (mounted) setState(() => _problem = '$e');
@@ -264,7 +268,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
     if (!sure || !mounted) return;
     try {
       await api.deleteReaction(image.name);
-      if (mounted) setState(() => _images = _images!.where((i) => i.name != image.name).toList());
+      if (mounted) _show(_images!.where((i) => i.name != image.name).toList());
     } on Object catch (e) {
       if (mounted) setState(() => _problem = '$e');
     }
