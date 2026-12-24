@@ -16,11 +16,12 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
   - Vote, bookmark, share, copy the link, open it in the browser.
   - Lurk, lock notifications (author), edit, delete, close and reopen the comments.
   - Who voted, and the history of the edits.
+  - React with the small animations of NERDZ, see who reacted, upload your own images for everyone (with 1000 comments).
   - Write on your profile, on someone else's profile, or in a project, in a language, and as news where you can (your profile, or a project you own or are a member of).
   - A BBCode editor with a toolbar and a preview.
 - **Comments**
   - Live: new comments appear while the post is open.
-  - Vote, quote, edit, delete, load older comments.
+  - Vote, react, quote, edit, delete, load older comments.
   - Who voted, the history of the edits; mute someone's comments on a post.
 - **Profiles**
   - Biography, quotes, interests, contacts, birthday, online status.
@@ -33,7 +34,7 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
 - **Notifications**
   - Comments, posts on your profile or in your projects, mentions, followers, project followers, membership and ownership.
   - Grouped per post, mark all read; tapping one opens what it is about.
-- **Private messages**: conversations, unread markers, live chat, new conversation, delete a message or a conversation.
+- **Private messages**: conversations, unread markers, live chat, new conversation, votes and reactions, delete a message or a conversation.
 - **Settings**
   - Profile, contacts, account (name, birthday, time zone), privacy and languages.
   - Blacklist and whitelist.
