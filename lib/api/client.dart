@@ -118,7 +118,11 @@ class NerdzApi {
       request.body = jsonEncode(body);
     }
     final response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 30)));
-    MessageFormat.observe(response.statusCode, response.headers);
+    // the media host (/media) answers on the same address, but it has no messages and no header
+    // of their format: its answers would turn the app back to BBCode
+    if (path != '/media' && !path.startsWith('/media/')) {
+      MessageFormat.observe(response.statusCode, response.headers);
+    }
     if (response.statusCode == 401 && retry) {
       // the token may have been revoked or expired early: refresh once
       await _refresh();
