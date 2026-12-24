@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -113,6 +114,14 @@ void main() {
     }
   }
 
+  // whether GStreamer decodes the usual files
+  void codecs(WidgetTester tester, {required bool installed}) {
+    const channel = MethodChannel('eu.nerdz.app/video');
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(channel, (c) async => c.method == 'playsFiles' ? installed : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  }
+
   testWidgets('a video of the media host plays in the app', (tester) async {
     await pumpVideo(tester);
     await tester.tap(find.byType(MediaVideo));
@@ -160,6 +169,40 @@ void main() {
     await settle(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('in the narrow layout too, a bar says why a video opens in the browser', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    codecs(tester, installed: false);
+    final browser = _FakeBrowser();
+    final before = UrlLauncherPlatform.instance;
+    UrlLauncherPlatform.instance = browser;
+    addTearDown(() => UrlLauncherPlatform.instance = before);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        builder: (_, child) => CodecsBar(child: child!),
+        home: Scaffold(
+          body: ListView(children: const [MessageView('[video]https://files.example.com/pcb4l9.mp4[/video]')]),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(VideoFile));
+    await settle(tester);
+    expect(browser.opened, hasLength(1));
+    // whole, at the bottom of the window, below the page
+    final bar = tester.getRect(find.byType(NoticeBar));
+    expect(bar.bottom, 640);
+    expect(bar.width, 360);
+    expect(tester.getRect(find.byType(Scaffold)).bottom, bar.top);
+    expect(tester.renderObject<RenderParagraph>(find.textContaining('libav')).didExceedMaxLines, isFalse);
+    expect(tester.getRect(find.text('Dismiss')).right, lessThan(360));
+    await tester.tap(find.text('Dismiss'));
+    await settle(tester);
+    expect(find.byType(NoticeBar), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('a video that cannot be played can be retried', (tester) async {
     player.fails = true;
     await pumpVideo(tester);
@@ -192,14 +235,6 @@ void main() {
           home: Scaffold(body: ListView(children: children)),
         ),
       );
-    }
-
-    // whether GStreamer decodes the usual files
-    void codecs(WidgetTester tester, {required bool installed}) {
-      const channel = MethodChannel('eu.nerdz.app/video');
-      final messenger = tester.binding.defaultBinaryMessenger
-        ..setMockMethodCallHandler(channel, (c) async => c.method == 'playsFiles' ? installed : null);
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     }
 
     // the player holds a timer while it plays
