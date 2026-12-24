@@ -6,15 +6,34 @@ import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
+import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/post_drag.dart';
 import 'package:nerdz/widgets/post_extras.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+
+/// Tells the cards that show the same post (the wide layout can have it in the home and in a
+/// column) that it changed.
+class PostChanges extends ChangeNotifier {
+  Post? _post;
+  bool _deleted = false;
+
+  void changed(Post p, {bool deleted = false}) {
+    _post = p;
+    _deleted = deleted;
+    notifyListeners();
+  }
+}
+
+final postChanges = PostChanges();
 
 /// A post in a list (collapsed) or on its page (full).
 class PostCard extends StatefulWidget {
@@ -29,9 +48,51 @@ class PostCard extends StatefulWidget {
   State<PostCard> createState() => _PostCardState();
 }
 
-class _PostCardState extends State<PostCard> {
+class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin {
   Post get post => widget.post;
   NerdzApi get api => context.read<NerdzApi>();
+
+  final _focus = FocusNode();
+
+  /// The comments are shown below the post (wide layout).
+  bool _expanded = false;
+
+  /// What is being written in the comments survives the scroll.
+  @override
+  bool get wantKeepAlive => _expanded;
+
+  @override
+  void initState() {
+    super.initState();
+    postChanges.addListener(_onChange);
+  }
+
+  @override
+  void dispose() {
+    postChanges.removeListener(_onChange);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onChange() {
+    final p = postChanges._post!;
+    if (p.hpid != post.hpid || p.type != post.type) return;
+    if (postChanges._deleted) {
+      widget.onDeleted?.call(post);
+      return;
+    }
+    if (!identical(p, post)) post.update(p);
+    setState(() {});
+  }
+
+  void _comments() {
+    if (!isWide(context)) {
+      openPost(context, post, focusComment: post.comments == 0);
+      return;
+    }
+    setState(() => _expanded = !_expanded);
+    updateKeepAlive();
+  }
 
   Future<void> _vote(int v) async {
     final old = post.vote;
@@ -42,6 +103,7 @@ class _PostCardState extends State<PostCard> {
     });
     try {
       await api.votePost(post, next);
+      postChanges.changed(post);
     } on Object catch (e) {
       if (mounted) {
         setState(() {
@@ -85,6 +147,7 @@ class _PostCardState extends State<PostCard> {
           }
       }
       widget.onChanged?.call();
+      postChanges.changed(post);
     } on Object catch (e) {
       if (mounted) showError(context, e);
     }
@@ -110,13 +173,14 @@ class _PostCardState extends State<PostCard> {
             });
           }
           widget.onChanged?.call();
+          postChanges.changed(post);
         }
       case 'delete':
         if (!await confirm(context, 'Delete this post?')) return;
         try {
           await api.deletePost(post);
-          widget.onDeleted?.call(post);
-          if (mounted && widget.full) Navigator.of(context).pop(post);
+          if (mounted && widget.full) leavePage(context, post);
+          postChanges.changed(post, deleted: true);
         } on Object catch (e) {
           if (mounted) showError(context, e);
         }
@@ -132,6 +196,7 @@ class _PostCardState extends State<PostCard> {
             });
           }
           widget.onChanged?.call();
+          postChanges.changed(post);
           if (mounted) showInfo(context, close ? 'Comments closed' : 'Comments open again');
         } on Object catch (e) {
           if (mounted) showError(context, e);
@@ -152,6 +217,7 @@ class _PostCardState extends State<PostCard> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final nc = context.nc;
     final theme = Theme.of(context);
     final muted = TextStyle(color: nc.muted, fontSize: 12.5);
@@ -222,7 +288,64 @@ class _PostCardState extends State<PostCard> {
       ],
     );
 
-    final actions = Row(
+    final body = ContextMenu(
+      icons: true,
+      items: _menuItems,
+      onSelected: _menu,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: MessageView(
+                post.message,
+                collapsedHeight: widget.full ? null : 360,
+                // in the lists a long press of the finger drags the post
+                selectable: widget.full || isDesktop,
+                onTap: widget.full ? null : () => openPost(context, post),
+              ),
+            ),
+            const SizedBox(height: 4),
+            _actions(),
+          ],
+        ),
+      ),
+    );
+
+    if (widget.full) return Card(clipBehavior: Clip.antiAlias, child: body);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PostDrag(
+            post: post,
+            child: InkWell(
+              focusNode: _focus,
+              // its own also shows for the focus of what is inside: the text, the buttons
+              focusColor: Colors.transparent,
+              onTap: () => openPost(context, post),
+              child: ListenableBuilder(
+                listenable: _focus,
+                builder: (_, child) =>
+                    ColoredBox(color: _focus.hasPrimaryFocus ? theme.focusColor : Colors.transparent, child: child),
+                child: body,
+              ),
+            ),
+          ),
+          if (_expanded) PostPage.inline(post: post, focusComment: post.comments == 0),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions() {
+    final nc = context.nc;
+    return Row(
       children: [
         _VoteButton(
           icon: Icons.arrow_upward,
@@ -262,8 +385,8 @@ class _PostCardState extends State<PostCard> {
         const SizedBox(width: 8),
         TextButton.icon(
           style: TextButton.styleFrom(foregroundColor: nc.muted, visualDensity: VisualDensity.compact),
-          onPressed: widget.full ? null : () => openPost(context, post, focusComment: post.comments == 0),
-          icon: const Icon(Icons.chat_bubble_outline, size: 18),
+          onPressed: widget.full ? null : _comments,
+          icon: Icon(_expanded ? Icons.chat_bubble : Icons.chat_bubble_outline, size: 18),
           label: Text('${post.comments}'),
         ),
         const Spacer(),
@@ -273,7 +396,7 @@ class _PostCardState extends State<PostCard> {
           icon: Icon(
             post.bookmarked ? Icons.bookmark : Icons.bookmark_border,
             size: 20,
-            color: post.bookmarked ? theme.colorScheme.primary : nc.muted,
+            color: post.bookmarked ? Theme.of(context).colorScheme.primary : nc.muted,
           ),
           onPressed: () => _toggle('bookmark'),
         ),
@@ -285,89 +408,67 @@ class _PostCardState extends State<PostCard> {
         ),
       ],
     );
+  }
 
-    final body = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 8, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: MessageView(post.message, collapsedHeight: widget.full ? null : 360),
-          ),
-          const SizedBox(height: 4),
-          actions,
-        ],
+  Widget _overflow() => PopupMenuButton<String>(
+    tooltip: 'More',
+    icon: Icon(Icons.more_horiz, color: context.nc.muted),
+    onSelected: _menu,
+    itemBuilder: (_) => _menuItems(),
+  );
+
+  List<PopupMenuEntry<String>> _menuItems() => [
+    const PopupMenuItem(
+      value: 'copy',
+      child: ListTile(leading: Icon(Icons.link), title: Text('Copy link')),
+    ),
+    const PopupMenuItem(
+      value: 'browser',
+      child: ListTile(leading: Icon(Icons.open_in_browser), title: Text('Open in browser')),
+    ),
+    PopupMenuItem(
+      value: 'lurk',
+      child: ListTile(
+        leading: Icon(post.lurked ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+        title: Text(post.lurked ? 'Stop lurking' : 'Lurk (follow comments)'),
       ),
-    );
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: widget.full ? body : InkWell(onTap: () => openPost(context, post), child: body),
-    );
-  }
-
-  Widget _overflow() {
-    return PopupMenuButton<String>(
-      tooltip: 'More',
-      icon: Icon(Icons.more_horiz, color: context.nc.muted),
-      onSelected: _menu,
-      itemBuilder: (_) => [
-        const PopupMenuItem(
-          value: 'copy',
-          child: ListTile(leading: Icon(Icons.link), title: Text('Copy link')),
+    ),
+    PopupMenuItem(
+      value: 'lock',
+      child: ListTile(
+        leading: Icon(post.locked ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+        title: Text(post.locked ? 'Enable notifications' : 'Disable notifications'),
+      ),
+    ),
+    if (post.canEdit)
+      const PopupMenuItem(
+        value: 'edit',
+        child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit')),
+      ),
+    if (post.canDelete)
+      PopupMenuItem(
+        value: 'close',
+        child: ListTile(
+          leading: Icon(post.closed ? Icons.lock_open_outlined : Icons.lock_outline),
+          title: Text(post.closed ? 'Reopen comments' : 'Close comments'),
         ),
-        const PopupMenuItem(
-          value: 'browser',
-          child: ListTile(leading: Icon(Icons.open_in_browser), title: Text('Open in browser')),
-        ),
-        PopupMenuItem(
-          value: 'lurk',
-          child: ListTile(
-            leading: Icon(post.lurked ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-            title: Text(post.lurked ? 'Stop lurking' : 'Lurk (follow comments)'),
-          ),
-        ),
-        PopupMenuItem(
-          value: 'lock',
-          child: ListTile(
-            leading: Icon(post.locked ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
-            title: Text(post.locked ? 'Enable notifications' : 'Disable notifications'),
-          ),
-        ),
-        if (post.canEdit)
-          const PopupMenuItem(
-            value: 'edit',
-            child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit')),
-          ),
-        if (post.canDelete)
-          PopupMenuItem(
-            value: 'close',
-            child: ListTile(
-              leading: Icon(post.closed ? Icons.lock_open_outlined : Icons.lock_outline),
-              title: Text(post.closed ? 'Reopen comments' : 'Close comments'),
-            ),
-          ),
-        if (post.revisions > 0)
-          const PopupMenuItem(
-            value: 'history',
-            child: ListTile(leading: Icon(Icons.history), title: Text('Edit history')),
-          ),
-        if (post.canDelete)
-          const PopupMenuItem(
-            value: 'delete',
-            child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete')),
-          ),
-        if (post.from.id != context.read<AppState>().myId)
-          const PopupMenuItem(
-            value: 'report',
-            child: ListTile(leading: Icon(Icons.flag_outlined), title: Text('Report')),
-          ),
-      ],
-    );
-  }
+      ),
+    if (post.revisions > 0)
+      const PopupMenuItem(
+        value: 'history',
+        child: ListTile(leading: Icon(Icons.history), title: Text('Edit history')),
+      ),
+    if (post.canDelete)
+      const PopupMenuItem(
+        value: 'delete',
+        child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete')),
+      ),
+    if (post.from.id != context.read<AppState>().myId)
+      const PopupMenuItem(
+        value: 'report',
+        child: ListTile(leading: Icon(Icons.flag_outlined), title: Text('Report')),
+      ),
+  ];
 }
 
 class _VoteButton extends StatelessWidget {

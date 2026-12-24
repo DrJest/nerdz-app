@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:provider/provider.dart';
@@ -18,7 +19,8 @@ typedef DirectoryLoader = Future<List<DirectoryEntry>> Function(NerdzApi api, St
 class DirectoryPage extends StatefulWidget {
   const new({super.key, required this.title, required this.orders, required this.load});
 
-  factory users() => DirectoryPage(
+  factory users({Key? key}) => DirectoryPage(
+    key: key,
     title: 'All users',
     orders: const {'name': 'By name', 'newest': 'Newest first', 'last': 'Last seen first'},
     load: (api, order, offset) async => [
@@ -27,7 +29,8 @@ class DirectoryPage extends StatefulWidget {
     ],
   );
 
-  factory projects() => DirectoryPage(
+  factory projects({Key? key}) => DirectoryPage(
+    key: key,
     title: 'All projects',
     orders: const {'name': 'By name', 'newest': 'Newest first'},
     load: (api, order, offset) async => [
@@ -119,7 +122,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: ColumnTitle(widget.title),
         actions: [
           PopupMenuButton<String>(
             tooltip: 'Sort',
@@ -130,6 +133,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
               for (final o in widget.orders.entries) PopupMenuItem(value: o.key, child: Text(o.value)),
             ],
           ),
+          ...columnActions(context),
         ],
       ),
       body: _entries.isEmpty && _error != null

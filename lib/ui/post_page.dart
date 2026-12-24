@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
@@ -6,23 +7,43 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:nerdz/widgets/post_extras.dart';
+import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:provider/provider.dart';
+
+/// A page that can scroll to the comment a notification is about.
+abstract interface class CommentFocus {
+  void focusComment(DateTime at, {int? from, String? fromName});
+}
 
 /// A post with its comments.
 class PostPage extends StatefulWidget {
   const new({super.key, required Post this.post, this.focusComment = false})
-    : type = null,
+    : inline = false,
+      type = null,
+      board = null,
+      pid = null,
+      focusAt = null,
+      focusFrom = null,
+      focusFromName = null;
+
+  /// Only the comments, to show below the post in a list.
+  const new inline({super.key, required Post this.post, this.focusComment = false})
+    : inline = true,
+      type = null,
       board = null,
       pid = null,
       focusAt = null,
@@ -38,9 +59,11 @@ class PostPage extends StatefulWidget {
     this.focusFrom,
     this.focusFromName,
   }) : post = null,
+       inline = false,
        focusComment = false;
 
   final Post? post;
+  final bool inline;
   final BoardType? type;
   final Object? board;
   final int? pid;
@@ -56,19 +79,33 @@ class PostPage extends StatefulWidget {
   State<PostPage> createState() => _PostPageState();
 }
 
-class _PostPageState extends State<PostPage> {
+class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implements CommentFocus {
   Post? _post;
   Object? _error;
   final _comments = <Comment>[];
+
+  /// The first comments arrived.
+  bool _loaded = false;
+
+  /// The comments of the post that are not in [_comments]: the older ones.
+  int _notShown = 0;
+
+  /// The pages alive: the wide layout can show a post both in the home and in a column.
+  static final _pages = <_PostPageState>{};
   bool _loadingComments = false;
   bool _hasOlder = false;
-  final _reply = TextEditingController();
+  final _reply = DraftController();
   final _replyFocus = FocusNode();
   bool _sending = false;
   StreamSubscription<LiveEvent>? _live;
   late final NotificationCenter _center;
-  String? _openKey;
-  final _scroll = ScrollController();
+
+  /// Comments came while the page was hidden: their notifications are not read yet.
+  bool _unread = false;
+  late DateTime? _focusAt = widget.focusAt;
+  late int? _focusFrom = widget.focusFrom;
+  late String? _focusFromName = widget.focusFromName;
+  final _scroll = AboveFieldScrollController();
   final GlobalKey<State<StatefulWidget>> _focusKey = GlobalKey();
   int? _focusHcid;
 
@@ -78,8 +115,37 @@ class _PostPageState extends State<PostPage> {
   NerdzApi get api => context.read<NerdzApi>();
 
   @override
+  Iterable<TextEditingController> get draftFields => [_reply];
+
+  @override
+  void onScreenChanged() {
+    if (!onScreen) {
+      _center.openPosts.remove(this);
+    } else if (_unread) {
+      _markRead();
+    } else {
+      _setOpen();
+    }
+  }
+
+  /// The comments of the post on screen are shown without a notification.
+  void _setOpen() {
+    final p = _post;
+    if (p != null) _center.openPosts[this] = NotificationCenter.postKey(p.isProject, p.to.handle, p.pid);
+  }
+
+  @override
+  void focusComment(DateTime at, {int? from, String? fromName}) {
+    _focusAt = at;
+    _focusFrom = from;
+    _focusFromName = fromName;
+    _loadNewest().then((_) => _focusNotified());
+  }
+
+  @override
   void initState() {
     super.initState();
+    _pages.add(this);
     _post = widget.post;
     _center = context.read<NotificationCenter>();
     _load();
@@ -92,7 +158,8 @@ class _PostPageState extends State<PostPage> {
   @override
   void dispose() {
     _live?.cancel();
-    if (_openKey != null && _center.openPost == _openKey) _center.openPost = null;
+    _center.openPosts.remove(this);
+    _pages.remove(this);
     _reply.dispose();
     _replyFocus.dispose();
     _scroll.dispose();
@@ -110,8 +177,9 @@ class _PostPageState extends State<PostPage> {
 
   /// The comments are on screen: their notifications are read.
   Future<void> _markRead() async {
-    final p = _post;
-    if (p != null) _center.openPost = _openKey = NotificationCenter.postKey(p.isProject, p.to.handle, p.pid);
+    _unread = !onScreen;
+    if (_unread) return;
+    _setOpen();
     try {
       final counts = await api.markRead(post: _post);
       if (mounted) context.read<NotificationCenter>().setCounts(counts);
@@ -130,14 +198,15 @@ class _PostPageState extends State<PostPage> {
       } else {
         // fresh counters and permissions
         try {
-          _post = await api.postOf(_post!.type, _post!.to.id, _post!.pid);
+          _post = _post!..update(await api.postOf(_post!.type, _post!.to.id, _post!.pid));
+          postChanges.changed(_post!);
         } on Object catch (_) {}
       }
       if (mounted) setState(() {});
       unawaited(_loadMuted());
       await _loadNewest();
       await _markRead();
-      if (widget.focusAt != null && _focusHcid == null) await _focusNotified();
+      if (_focusAt != null && _focusHcid == null) await _focusNotified();
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -185,22 +254,19 @@ class _PostPageState extends State<PostPage> {
     try {
       final latest = await api.comments(p);
       if (!mounted) return;
-      setState(() {
-        final known = _comments.map((c) => c.hcid).toSet();
-        if (_comments.isEmpty) {
+      if (_comments.isEmpty) {
+        setState(() {
           _comments.addAll(latest);
+          _loaded = true;
           _hasOlder = latest.length >= 20;
-          if (_comments.length > p.comments) p.comments = _comments.length;
-        } else {
-          // a comment already shown may have grown: its author's next comment is appended to it
-          for (final c in latest.where((c) => known.contains(c.hcid))) {
-            _comments[_comments.indexWhere((o) => o.hcid == c.hcid)] = c;
-          }
-          final added = latest.where((c) => !known.contains(c.hcid)).toList();
-          _comments.addAll(added);
-          p.comments += added.length;
-        }
-      });
+          _notShown = max(0, p.comments - _comments.length);
+          p.comments = _comments.length + _notShown;
+        });
+      } else {
+        _merge(latest);
+      }
+      _share(latest);
+      postChanges.changed(p);
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -208,15 +274,48 @@ class _PostPageState extends State<PostPage> {
     }
   }
 
+  /// Takes comments that are new, or changed: voted, edited, or grown, since its author's next
+  /// comment is appended to it.
+  void _merge(List<Comment> comments) {
+    final p = _post!;
+    setState(() {
+      for (final c in comments) {
+        final i = _comments.indexWhere((o) => o.hcid == c.hcid);
+        if (i >= 0) {
+          _comments[i] = c;
+        } else if (_comments.isEmpty || c.hcid > _comments.first.hcid) {
+          _comments.add(c);
+        }
+      }
+      _comments.sort((a, b) => a.hcid.compareTo(b.hcid));
+      p.comments = _comments.length + _notShown;
+    });
+  }
+
+  void _remove(int hcid) => setState(() {
+    _comments.removeWhere((c) => c.hcid == hcid);
+    _post!.comments = _comments.length + _notShown;
+  });
+
+  /// The other pages with the same post.
+  Iterable<_PostPageState> get _others =>
+      _pages.where((o) => o != this && o._loaded && o._post?.hpid == _post?.hpid && o._post?.type == _post?.type);
+
+  void _share(List<Comment> comments) {
+    for (final o in _others) {
+      o._merge(comments);
+    }
+  }
+
   /// The comment the notification is about: the author's comment of that time. A comment that
   /// was extended later has a later time; the first comment from then on is the next best.
   /// Mentions in the post itself match no comment: the page stays on the post.
   Comment? _notified() {
-    final at = widget.focusAt!;
+    final at = _focusAt!;
     bool byAuthor(Comment c) =>
-        (widget.focusFrom == null && widget.focusFromName == null) ||
-        c.from.id == widget.focusFrom ||
-        c.from.username.toLowerCase() == widget.focusFromName?.toLowerCase();
+        (_focusFrom == null && _focusFromName == null) ||
+        c.from.id == _focusFrom ||
+        c.from.username.toLowerCase() == _focusFromName?.toLowerCase();
     for (final c in _comments) {
       if (byAuthor(c) && c.time.difference(at).abs() < const Duration(seconds: 2)) return c;
     }
@@ -231,7 +330,7 @@ class _PostPageState extends State<PostPage> {
   Future<void> _focusNotified() async {
     var target = _notified();
     for (var page = 0; target == null && page < 5 && _hasOlder && _comments.isNotEmpty; page++) {
-      if (_comments.first.time.isBefore(widget.focusAt!)) break;
+      if (_comments.first.time.isBefore(_focusAt!)) break;
       await _loadOlder();
       if (!mounted) return;
       target = _notified();
@@ -255,6 +354,30 @@ class _PostPageState extends State<PostPage> {
     });
   }
 
+  /// Scrolls to the last comment.
+  Future<void> _showNewest() async {
+    const duration = Duration(milliseconds: 300);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    if (widget.inline) {
+      // with the field below it, and only if it is not in sight
+      await Scrollable.ensureVisible(
+        context,
+        duration: duration,
+        curve: Curves.easeOut,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      return;
+    }
+    // the end of the list is a guess until it is built
+    for (var i = 0; i < 5 && mounted && _scroll.hasClients; i++) {
+      final end = _scroll.position.maxScrollExtent;
+      if (_scroll.offset >= end) break;
+      await _scroll.animateTo(end, duration: duration, curve: Curves.easeOut);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
   Future<void> _loadOlder() async {
     final p = _post;
     if (p == null || _comments.isEmpty) return;
@@ -265,6 +388,7 @@ class _PostPageState extends State<PostPage> {
         setState(() {
           _comments.insertAll(0, older);
           _hasOlder = older.length >= 20;
+          _notShown = max(0, _notShown - older.length);
         });
       }
     } on Object catch (e) {
@@ -277,12 +401,13 @@ class _PostPageState extends State<PostPage> {
   Future<void> _send() async {
     final p = _post;
     final text = _reply.text.trim();
-    if (p == null || text.isEmpty || uploadsPending(context, text)) return;
+    if (p == null || text.isEmpty || _sending || uploadsPending(context, text)) return;
     setState(() => _sending = true);
     try {
       await api.newComment(p, text);
       _reply.clear();
       await _loadNewest();
+      unawaited(_showNewest());
     } on Object catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -313,6 +438,7 @@ class _PostPageState extends State<PostPage> {
     });
     try {
       await api.voteComment(p, c, next);
+      _share([c]);
     } on Object catch (e) {
       if (mounted) {
         setState(() {
@@ -338,6 +464,7 @@ class _PostPageState extends State<PostPage> {
               ..message = edited.message
               ..revisions = edited.revisions;
           });
+          _share([c]);
         }
       case 'mute':
         await _mute(c);
@@ -353,10 +480,11 @@ class _PostPageState extends State<PostPage> {
         try {
           await api.deleteComment(p, c);
           if (mounted) {
-            setState(() {
-              _comments.remove(c);
-              p.comments = p.comments > 0 ? p.comments - 1 : 0;
-            });
+            _remove(c.hcid);
+            for (final o in _others) {
+              o._remove(c.hcid);
+            }
+            postChanges.changed(p);
           }
         } on Object catch (e) {
           if (mounted) showError(context, e);
@@ -369,8 +497,12 @@ class _PostPageState extends State<PostPage> {
   @override
   Widget build(BuildContext context) {
     final p = _post;
+    if (widget.inline) return _inline(p!);
     return Scaffold(
-      appBar: AppBar(title: Text(p == null ? 'Post' : '${p.to.handle}${p.isProject ? ':' : '.'}${p.pid}')),
+      appBar: AppBar(
+        title: ColumnTitle(p == null ? 'Post' : '${p.to.handle}${p.isProject ? ':' : '.'}${p.pid}'),
+        actions: columnActions(context),
+      ),
       body: p == null
           ? (_error != null
                 ? EmptyState(
@@ -382,58 +514,74 @@ class _PostPageState extends State<PostPage> {
                     },
                   )
                 : const Center(child: CircularProgressIndicator()))
-          : Column(
-              children: [
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () async {
-                      _comments.clear();
-                      await _load();
-                    },
-                    child: ListView(
-                      controller: _scroll,
-                      padding: const EdgeInsets.only(bottom: 16),
-                      children: [
-                        PostCard(post: p, full: true, onChanged: () => setState(() {})),
-                        if (_hasOlder)
-                          Center(
-                            child: TextButton(
-                              onPressed: _loadingComments ? null : _loadOlder,
-                              child: const Text('Load older comments'),
-                            ),
-                          ),
-                        for (final c in _comments)
-                          _CommentTile(
-                            key: c.hcid == _focusHcid ? _focusKey : ValueKey(c.hcid),
-                            highlight: c.hcid == _focusHcid,
-                            comment: c,
-                            muted: _muted.contains(c.from.id),
-                            onVote: (v) => _voteComment(c, v),
-                            onMenu: (a) => _commentMenu(c, a),
-                          ),
-                        if (_loadingComments && _comments.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
-                        if (!_loadingComments && _comments.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              'No comments yet',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: context.nc.muted),
-                            ),
-                          ),
-                      ],
+          : _droppable(
+              p,
+              Column(
+                children: [
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: () async {
+                        _comments.clear();
+                        await _load();
+                      },
+                      child: ListView(
+                        controller: _scroll,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        children: [
+                          PostCard(post: p, full: true, onChanged: () => setState(() {})),
+                          ..._commentList(),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                if (p.canComment) _replyBar() else _closedBar(),
-              ],
+                  if (p.canComment) _replyBar() else _closedBar(),
+                ],
+              ),
             ),
     );
   }
+
+  /// What is dropped on the thread goes in the comment.
+  Widget _droppable(Post p, Widget child) => p.canComment ? MediaDropTarget.into(_reply, child: child) : child;
+
+  /// The comments and the field to write one, below a post in a list.
+  Widget _inline(Post p) => _droppable(
+    p,
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [..._commentList(), const SizedBox(height: 6), if (p.canComment) _replyBar() else _closedBar()],
+    ),
+  );
+
+  List<Widget> _commentList() => [
+    if (_hasOlder)
+      Center(
+        child: TextButton(onPressed: _loadingComments ? null : _loadOlder, child: const Text('Load older comments')),
+      ),
+    for (final c in _comments)
+      _CommentTile(
+        key: c.hcid == _focusHcid ? _focusKey : ValueKey(c.hcid),
+        highlight: c.hcid == _focusHcid,
+        comment: c,
+        muted: _muted.contains(c.from.id),
+        onVote: (v) => _voteComment(c, v),
+        onMenu: (a) => _commentMenu(c, a),
+      ),
+    if (_loadingComments && _comments.isEmpty)
+      const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      ),
+    if (!_loadingComments && _comments.isEmpty)
+      Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          'No comments yet',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: context.nc.muted),
+        ),
+      ),
+  ];
 
   Widget _closedBar() => SafeArea(
     top: false,
@@ -462,14 +610,20 @@ class _PostPageState extends State<PostPage> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _reply,
-                      focusNode: _replyFocus,
-                      minLines: 1,
-                      maxLines: 6,
-                      textCapitalization: TextCapitalization.sentences,
-                      contentInsertionConfiguration: mediaInsertion(context, _reply),
-                      decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                    child: SubmitShortcut(
+                      onSubmit: _send,
+                      child: MediaPaste(
+                        controller: _reply,
+                        child: TextField(
+                          controller: _reply,
+                          focusNode: _replyFocus,
+                          minLines: 1,
+                          maxLines: 6,
+                          textCapitalization: TextCapitalization.sentences,
+                          contentInsertionConfiguration: mediaInsertion(context, _reply),
+                          decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                        ),
+                      ),
                     ),
                   ),
                   MediaUploadButton(controller: _reply, compact: true),
@@ -513,112 +667,117 @@ class _CommentTile extends StatelessWidget {
     final nc = context.nc;
     final c = comment;
     final scheme = Theme.of(context).colorScheme;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 600),
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      padding: const EdgeInsets.fromLTRB(10, 8, 2, 2),
-      decoration: BoxDecoration(
-        // the comment a notification led to stands out for a moment
-        color: highlight ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.12), scheme.surface) : scheme.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: highlight ? scheme.primary : nc.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Avatar(info: c.from, size: 32, onTap: () => openUser(context, c.from.id)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => openUser(context, c.from.id),
-                      child: Text(c.from.username, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    ),
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: fullTime(c.time),
-                      child: Text(shortTime(c.time), style: TextStyle(color: nc.muted, fontSize: 12)),
-                    ),
-                    if (c.revisions > 0) ...[
+    return ContextMenu(
+      items: () => _menuItems(context),
+      onSelected: onMenu,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 600),
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        padding: const EdgeInsets.fromLTRB(10, 8, 2, 2),
+        decoration: BoxDecoration(
+          // the comment a notification led to stands out for a moment
+          color: highlight ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.12), scheme.surface) : scheme.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: highlight ? scheme.primary : nc.border),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Avatar(info: c.from, size: 32, onTap: () => openUser(context, c.from.id)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => openUser(context, c.from.id),
+                        child: Text(c.from.username, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
                       const SizedBox(width: 6),
-                      InkWell(
-                        onTap: () => onMenu('history'),
-                        child: Text(
-                          'edited',
-                          style: TextStyle(color: nc.muted, fontSize: 12, decoration: TextDecoration.underline),
+                      Tooltip(
+                        message: fullTime(c.time),
+                        child: Text(shortTime(c.time), style: TextStyle(color: nc.muted, fontSize: 12)),
+                      ),
+                      if (c.revisions > 0) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () => onMenu('history'),
+                          child: Text(
+                            'edited',
+                            style: TextStyle(color: nc.muted, fontSize: 12, decoration: TextDecoration.underline),
+                          ),
+                        ),
+                      ],
+                      if (muted) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: "Muted: this user's comments here don't notify you",
+                          child: Icon(Icons.notifications_off_outlined, size: 13, color: nc.muted),
+                        ),
+                      ],
+                      const Spacer(),
+                      SizedBox(
+                        height: 28,
+                        child: PopupMenuButton<String>(
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          tooltip: 'More',
+                          icon: Icon(Icons.more_horiz, color: nc.muted),
+                          onSelected: onMenu,
+                          itemBuilder: (_) => _menuItems(context),
                         ),
                       ),
                     ],
-                    if (muted) ...[
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: "Muted: this user's comments here don't notify you",
-                        child: Icon(Icons.notifications_off_outlined, size: 13, color: nc.muted),
-                      ),
-                    ],
-                    const Spacer(),
-                    SizedBox(
-                      height: 28,
-                      child: PopupMenuButton<String>(
-                        padding: EdgeInsets.zero,
-                        iconSize: 18,
-                        tooltip: 'More',
-                        icon: Icon(Icons.more_horiz, color: nc.muted),
-                        onSelected: onMenu,
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'quote', child: Text('Quote')),
-                          if (c.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                          if (c.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                          const PopupMenuItem(value: 'votes', child: Text('Who voted')),
-                          if (c.revisions > 0) const PopupMenuItem(value: 'history', child: Text('Edit history')),
-                          if (c.from.id != context.read<AppState>().myId) ...[
-                            PopupMenuItem(
-                              value: 'mute',
-                              child: Text(
-                                muted
-                                    ? "Notify me of ${c.from.username}'s comments"
-                                    : 'Mute ${c.from.username} on this post',
-                              ),
+                  ),
+                  MessageView(c.message, selectable: true),
+                  Row(
+                    children: [
+                      _small(context, Icons.arrow_upward, c.vote == 1, nc.good, () => onVote(1)),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => onMenu('votes'),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                          child: Text(
+                            '${c.rate}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.rate > 0 ? nc.good : (c.rate < 0 ? nc.bad : nc.muted),
                             ),
-                            const PopupMenuItem(value: 'report', child: Text('Report')),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                MessageView(c.message),
-                Row(
-                  children: [
-                    _small(context, Icons.arrow_upward, c.vote == 1, nc.good, () => onVote(1)),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => onMenu('votes'),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                        child: Text(
-                          '${c.rate}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: c.rate > 0 ? nc.good : (c.rate < 0 ? nc.bad : nc.muted),
                           ),
                         ),
                       ),
-                    ),
-                    _small(context, Icons.arrow_downward, c.vote == -1, nc.bad, () => onVote(-1)),
-                  ],
-                ),
-              ],
+                      _small(context, Icons.arrow_downward, c.vote == -1, nc.bad, () => onVote(-1)),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+  }
+
+  List<PopupMenuEntry<String>> _menuItems(BuildContext context) {
+    final c = comment;
+    return [
+      const PopupMenuItem(value: 'quote', child: Text('Quote')),
+      if (c.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
+      if (c.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+      const PopupMenuItem(value: 'votes', child: Text('Who voted')),
+      if (c.revisions > 0) const PopupMenuItem(value: 'history', child: Text('Edit history')),
+      if (c.from.id != context.read<AppState>().myId) ...[
+        PopupMenuItem(
+          value: 'mute',
+          child: Text(muted ? "Notify me of ${c.from.username}'s comments" : 'Mute ${c.from.username} on this post'),
+        ),
+        const PopupMenuItem(value: 'report', child: Text('Report')),
+      ],
+    ];
   }
 
   Widget _small(BuildContext context, IconData icon, bool active, Color color, VoidCallback onTap) => IconButton(

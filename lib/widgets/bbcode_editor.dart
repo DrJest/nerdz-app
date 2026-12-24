@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
@@ -139,65 +140,71 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
       ),
       (Icons.format_list_bulleted, 'List', () => md ? _block('- ', '\n') : _wrap('[list]\n[*]', '\n[/list]')),
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (icon, tip, f) in tools)
-                      IconButton(
-                        tooltip: tip,
-                        icon: Icon(icon, size: 20),
-                        onPressed: _preview ? null : f,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
+    return MediaDropTarget.into(
+      c,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (icon, tip, f) in tools)
+                        IconButton(
+                          tooltip: tip,
+                          icon: Icon(icon, size: 20),
+                          onPressed: _preview ? null : f,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const [
-                ButtonSegment(value: false, icon: Icon(Icons.edit, size: 18), tooltip: 'Write'),
-                ButtonSegment(value: true, icon: Icon(Icons.preview, size: 18), tooltip: 'Preview'),
-              ],
-              selected: {_preview},
-              onSelectionChanged: (s) => setState(() => _preview = s.first),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        if (_preview)
-          Container(
-            constraints: const BoxConstraints(minHeight: 140),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              border: Border.all(color: Theme.of(context).dividerColor),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: c.text.trim().isEmpty ? const Text('Nothing to preview') : MessageView(storedText(c.text)),
-          )
-        else
-          TextField(
-            controller: c,
-            focusNode: widget.focusNode,
-            autofocus: widget.autofocus,
-            minLines: widget.minLines,
-            maxLines: null,
-            keyboardType: TextInputType.multiline,
-            textCapitalization: TextCapitalization.sentences,
-            contentInsertionConfiguration: mediaInsertion(context, c),
-            decoration: InputDecoration(hintText: widget.hint),
+              const SizedBox(width: 4),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                segments: const [
+                  ButtonSegment(value: false, icon: Icon(Icons.edit, size: 18), tooltip: 'Write'),
+                  ButtonSegment(value: true, icon: Icon(Icons.preview, size: 18), tooltip: 'Preview'),
+                ],
+                selected: {_preview},
+                onSelectionChanged: (s) => setState(() => _preview = s.first),
+              ),
+            ],
           ),
-        if (!_preview) MentionSuggestions(controller: c),
-      ],
+          const SizedBox(height: 6),
+          if (_preview)
+            Container(
+              constraints: const BoxConstraints(minHeight: 140),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border.all(color: Theme.of(context).dividerColor),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: c.text.trim().isEmpty ? const Text('Nothing to preview') : MessageView(storedText(c.text)),
+            )
+          else
+            MediaPaste(
+              controller: c,
+              child: TextField(
+                controller: c,
+                focusNode: widget.focusNode,
+                autofocus: widget.autofocus,
+                minLines: widget.minLines,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                contentInsertionConfiguration: mediaInsertion(context, c),
+                decoration: InputDecoration(hintText: widget.hint),
+              ),
+            ),
+          if (!_preview) MentionSuggestions(controller: c),
+        ],
+      ),
     );
   }
 }

@@ -259,12 +259,14 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   String? _lastTap;
   DateTime _lastTapTime = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// Set by the UI: the conversation on screen does not need a notification.
-  String? openConversation;
+  /// Set by the UI: the users (lower case) of the conversations on screen, by the page that shows
+  /// each. Their messages do not need a notification.
+  final openConversations = <Object, String>{};
 
-  /// Set by the UI: the post on screen, as "board.pid" for users and "board:pid" for
-  /// projects (lower case). Its comments are shown live, without a notification.
-  String? openPost;
+  /// Set by the UI: the posts on screen, by the page that shows each, as "board.pid" for users
+  /// and "board:pid" for projects (lower case). Their comments are shown live, without a
+  /// notification.
+  final openPosts = <Object, String>{};
 
   static String postKey(bool project, String board, int pid) => '${board.toLowerCase()}${project ? ':' : '.'}$pid';
 
@@ -555,10 +557,10 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       if (event.isRead) return;
       _remember(event);
       if (!enabled) return;
-      if (event.type == 'pm' && _foreground && openConversation?.toLowerCase() == event.username.toLowerCase()) return;
-      if (_foreground && openPost != null && event.pid != 0) {
+      if (event.type == 'pm' && _foreground && openConversations.containsValue(event.username.toLowerCase())) return;
+      if (_foreground && openPosts.isNotEmpty && event.pid != 0) {
         final project = event.project.isNotEmpty;
-        if (postKey(project, project ? event.project : event.profile, event.pid) == openPost) return;
+        if (openPosts.containsValue(postKey(project, project ? event.project : event.profile, event.pid))) return;
       }
       // with push notifications the system shows them when the app is in background
       if (!_foreground && usesPush && _pushToken != null) return;

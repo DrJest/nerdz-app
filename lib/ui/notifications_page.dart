@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
@@ -143,8 +144,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             n.boardId,
             n.pid,
             boardName: n.boardName,
-            at: inComments ? n.time : null,
-            from: inComments ? n.fromId : null,
+            comment: inComments ? (at: n.time, from: n.fromId, fromName: null) : null,
           );
         } else if (n.fromId != null) {
           openUser(context, n.fromId!);
@@ -199,7 +199,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       ..._history,
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
+      appBar: AppBar(title: const Text('Notifications'), actions: columnActions(context)),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: rows.isEmpty && !_loading

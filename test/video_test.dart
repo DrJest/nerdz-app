@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,11 +10,14 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/video_page.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 /// A player without a platform: it records what the page asks.
 class _FakePlayer extends VideoPlayerPlatform {
   final calls = <String>[];
+  final playing = <int>{};
+  int _players = 0;
   bool fails = false;
 
   @override
@@ -21,7 +26,7 @@ class _FakePlayer extends VideoPlayerPlatform {
   @override
   Future<int?> createWithOptions(VideoCreationOptions options) async {
     calls.add('create ${options.dataSource.uri}');
-    return 1;
+    return ++_players;
   }
 
   @override
@@ -36,19 +41,31 @@ class _FakePlayer extends VideoPlayerPlatform {
         );
 
   @override
-  Future<void> play(int playerId) async => calls.add('play');
+  Future<void> play(int playerId) async {
+    calls.add('play');
+    playing.add(playerId);
+  }
 
   @override
-  Future<void> pause(int playerId) async => calls.add('pause');
+  Future<void> pause(int playerId) async {
+    calls.add('pause');
+    playing.remove(playerId);
+  }
 
   @override
-  Future<void> dispose(int playerId) async => calls.add('dispose');
+  Future<void> dispose(int playerId) async {
+    calls.add('dispose');
+    playing.remove(playerId);
+  }
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async => calls.add('seek ${position.inSeconds}');
 
   @override
   Future<void> setLooping(int playerId, bool looping) async {}
 
   @override
-  Future<void> setVolume(int playerId, double volume) async {}
+  Future<void> setVolume(int playerId, double volume) async => calls.add('volume $volume');
 
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
@@ -142,4 +159,135 @@ void main() {
     await tester.pageBack();
     await settle(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  group('in the wide layout', () {
+    const other = '${Config.mediaUrl}/abcdefg.webm';
+    const platforms = TargetPlatformVariant({TargetPlatform.linux, TargetPlatform.android});
+
+    Future<void> pumpWide(WidgetTester tester, List<Widget> children) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.dark),
+          home: Scaffold(body: ListView(children: children)),
+        ),
+      );
+    }
+
+    // the player holds a timer while it plays
+    Future<void> end(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(player.playing, isEmpty);
+    }
+
+    testWidgets('a video plays in its place, and goes on in a window', (tester) async {
+      await pumpWide(tester, const [MessageView('[video]$url[/video]')]);
+      await tester.tap(find.byType(MediaVideo));
+      await settle(tester);
+      expect(find.byType(VideoPage), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+      expect(player.playing, {1});
+      expect(tester.getSize(find.byType(VideoPlayer)).height, 420);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(find.byType(VideoPlayer)));
+      await settle(tester);
+      final bar = tester.getRect(find.byType(VideoProgressIndicator));
+      await tester.dragFrom(Offset(bar.left + 5, bar.center.dy), Offset(bar.width / 2, 0));
+      await settle(tester);
+      expect(player.calls, contains('seek 4'));
+      await tester.tap(find.byTooltip('Mute'));
+      await settle(tester);
+      expect(player.calls.last, 'volume 0.0');
+
+      await tester.tap(find.byTooltip('Open in a window'));
+      await settle(tester);
+      final window = find.byType(Dialog);
+      expect(find.descendant(of: window, matching: find.byType(VideoPlayer)), findsOneWidget);
+      // the same player goes on there, and the post shows the poster again
+      expect(find.byType(VideoPlayer), findsOneWidget);
+      expect(player.calls.where((c) => c.startsWith('create')), hasLength(1));
+      expect(player.playing, {1});
+      await tester.tap(find.descendant(of: window, matching: find.byTooltip('Close')));
+      await settle(tester);
+      expect(window, findsNothing);
+      expect(find.byType(VideoPlayer), findsNothing);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(player.playing, isEmpty);
+      // from the post again
+      await tester.tap(find.byType(MediaVideo));
+      await settle(tester);
+      expect(find.byType(VideoPlayer), findsOneWidget);
+      expect(player.playing, {2});
+      await mouse.removePointer();
+      await end(tester);
+    }, variant: platforms);
+
+    testWidgets('a video file of another host plays in a window, on Android only', (tester) async {
+      await pumpWide(tester, const [MessageView('[video]https://files.example.com/pcb4l9.mp4[/video]')]);
+      await tester.tap(find.byType(VideoFile));
+      await settle(tester);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(player.playing, {1});
+      } else {
+        expect(find.byType(Dialog), findsNothing);
+        expect(player.calls, isEmpty);
+      }
+      await end(tester);
+    }, variant: platforms);
+
+    testWidgets('only one plays, and only in sight', (tester) async {
+      await pumpWide(tester, const [
+        MessageView('[video]$url[/video]'),
+        MessageView('[video]$other[/video]'),
+        SizedBox(height: 3000),
+      ]);
+      await tester.tap(find.byType(MediaVideo).first);
+      await settle(tester);
+      await tester.tap(find.byType(MediaVideo).last);
+      await settle(tester);
+      expect(player.playing, {2});
+      final list = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      final bottom = tester.getBottomLeft(find.byType(VideoPlayer).last).dy;
+      list.jumpTo(bottom - 20);
+      await settle(tester);
+      expect(player.playing, {2});
+      list.jumpTo(bottom + 1);
+      await settle(tester);
+      expect(player.playing, isEmpty);
+      await end(tester);
+    }, variant: platforms);
+
+    testWidgets('a cut post shows the whole video when it plays', (tester) async {
+      await pumpWide(tester, const [MessageView('[video]$url[/video]\n\nafter', collapsedHeight: 120)]);
+      await settle(tester);
+      expect(find.text('Show more'), findsOneWidget);
+      await tester.tapAt(tester.getTopLeft(find.byType(MediaVideo)) + const Offset(40, 40));
+      await settle(tester);
+      expect(find.text('Show more'), findsNothing);
+      expect(player.playing, {1});
+      expect(player.calls.where((c) => c.startsWith('create')), hasLength(1));
+      await end(tester);
+    }, variant: platforms);
+
+    testWidgets('a video that cannot be played can be retried', (tester) async {
+      player.fails = true;
+      await pumpWide(tester, const [MessageView('[video]$url[/video]')]);
+      await tester.tap(find.byType(MediaVideo));
+      await settle(tester);
+      expect(find.text('Cannot play this video'), findsOneWidget);
+      expect(find.text('Open in the browser'), findsOneWidget);
+      player.fails = false;
+      await tester.tap(find.text('Retry'));
+      await settle(tester);
+      expect(player.playing, hasLength(1));
+      await end(tester);
+    }, variant: platforms);
+  });
 }

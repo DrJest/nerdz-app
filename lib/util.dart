@@ -1,5 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// The system is made for a mouse, and for windows.
+bool get isDesktop => switch (defaultTargetPlatform) {
+  TargetPlatform.linux || TargetPlatform.macOS || TargetPlatform.windows => true,
+  _ => false,
+};
 
 /// "now", "5m", "3h", "2d", or the date.
 String shortTime(DateTime t) {

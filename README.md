@@ -11,7 +11,7 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
 - **Home feed**: everything, following, or by language (Italiano, English); infinite scroll and pull to refresh.
 - **Posts**
   - Full BBCode rendering: bold, italic, underline, strike, links, images, videos, code with syntax highlighting and a copy button, quotes, spoilers, lists, alignment, `[user]`, `[project]`, `#hashtags`; long posts collapse.
-  - The videos uploaded to NERDZ play in the app on Android, in the browser on the other systems (they are WebM).
+  - The videos uploaded to NERDZ play in the app on Android and Linux, in the browser on the other systems (they are WebM). In the wide layout they play inside the post, or in a window.
   - Vote, bookmark, share, copy the link, open it in the browser.
   - Lurk, lock notifications (author), edit, delete, close and reopen the comments.
   - Who voted, and the history of the edits.
@@ -37,6 +37,17 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
   - Profile, contacts, account (name, birthday, time zone), privacy and languages.
   - Blacklist and whitelist.
   - Theme and notifications.
+- **Columns** on tablets and desktops, when the window is at least 840 wide and 480 high (logical pixels).
+  - A tapped post, profile, project, conversation or search opens in a column on the right of the home; its title is in italics, and the next one takes its place. A double tap on the title makes the column persistent. A post dragged there (with a finger, after a long press) gets a persistent column of its own.
+  - A column moves when its header is dragged.
+  - Images open in a window over the layout.
+  - Page up/down and the up/down arrows scroll the list under the mouse; while writing, page up/down scroll the one of the field.
+  - Persistent columns come back at the next start.
+  - A click with the middle button on the header of a column, or of a pane, closes it.
+  - A short tour explains all this the first time the window is this large, and again from Settings → Desktop layout. `tool/tour-shots.sh` takes its screenshots again (`assets/tour/`), when the layout changes.
+  - Search, notifications, messages and the user's section open in a temporary pane on the left; the settings cover the columns and leave them as they were.
+- **Back** with the back button of the mouse: in the wide layout, in the column or pane under it.
+- **Primary selection** on Linux: the text selected in the messages and in the text fields, and the middle button to paste it in a field.
 - **Bookmarks**, followed projects, log out.
 - **Badges** for unread notifications and messages.
 
@@ -205,7 +216,9 @@ On every `vX.Y.Z` tag the `linux` job of the release workflow builds the app on 
 tar xf nerdz-X.Y.Z-linux-x64.tar.gz && nerdz/install.sh
 ```
 
-The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring that implements the Secret Service (GNOME Keyring, KWallet, KeePassXC), where it keeps the login. `tool/linux-package.sh` builds the same tarball locally; building needs `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev` (Debian/Ubuntu names).
+The window has a title bar of its own, in the colours of the app; Settings → System title bar goes back to the one of the desktop (kept in `~/.config/eu.nerdz.app/window.ini`, with the size of the window, and read when the app starts: a bar offers to restart it).
+
+The app needs GTK 3, WebKitGTK 4.1 (the login page), GStreamer with its "good" plugins (the videos: `gstreamer1.0-plugins-good`), the Noto Color Emoji font (the emojis: `fonts-noto-color-emoji`) and a keyring that implements the Secret Service (GNOME Keyring, KWallet, KeePassXC), where it keeps the login. `tool/linux-package.sh` builds the same tarball locally; building needs `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev` (Debian/Ubuntu names).
 
 ## Code
 
@@ -214,9 +227,9 @@ The app needs GTK 3, WebKitGTK 4.1 (the login page) and a keyring that implement
 | `lib/config.dart` | build-time configuration (`--dart-define`) |
 | `lib/api/` | OAuth2 + PKCE (`auth.dart`), the REST client with token refresh (`client.dart`), the Secret Service client for the login on Linux (`keyring.dart`), models |
 | `lib/bbcode/` | BBCode parser |
-| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), push (`push.dart` through FCM, `push_unifiedpush.dart` through UnifiedPush in the F-Droid build, `push_device.dart` what they share) |
+| `lib/state/` | session (`app_state.dart`), live and system notifications (`notification_center.dart`), the columns of the wide layout (`deck.dart`) and what each shows (`page_spec.dart`), push (`push.dart` through FCM, `push_unifiedpush.dart` through UnifiedPush in the F-Droid build, `push_device.dart` what they share) |
 | `lib/widgets/` | message renderer, post card, post list, BBCode editor, avatar |
-| `lib/ui/` | the pages |
+| `lib/ui/` | the pages; `shell.dart` picks the layout, `wide_shell.dart` is the one with the columns |
 | `dev/` | the local NERDZ stack |
 
 ## License

@@ -45,6 +45,7 @@ dependencies:
   flutter_math_fork: ^0.7.4
   flutter_secure_storage: ^11.2.0
   flutter_web_auth_2: ^6.1.0
+  highlight: ^0.7.0
   http: ^1.7.0
   intl: ^0.20.3
   markdown: ^7.4.0
@@ -57,6 +58,7 @@ dependencies:
   unifiedpush_platform_interface: ^4.1.0
   url_launcher: ^6.3.3
   video_player: ^2.14.1
+  video_player_platform_interface: ^6.9.0
   web_socket_channel: ^3.0.3
   workmanager: ^0.10.10
 
@@ -65,7 +67,6 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   very_good_analysis: ^11.1.0
-  video_player_platform_interface: ^6.9.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -82,6 +83,8 @@ flutter:
   # NERDZ: the changelogs, shown after an update and from the settings (lib/state/release.dart)
   assets:
     - fastlane/metadata/android/en-US/changelogs/
+    # the screenshots of the tour (lib/widgets/tour.dart), taken by tool/tour-shots.sh
+    - assets/tour/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

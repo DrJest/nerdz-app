@@ -6,8 +6,10 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
 import 'package:provider/provider.dart';
@@ -24,6 +26,8 @@ class _PmsPageState extends State<PmsPage> {
   List<Conversation>? _list;
   Object? _error;
   StreamSubscription<LiveEvent>? _live;
+  late final NotificationCenter _center;
+  int _unread = 0;
 
   NerdzApi get api => context.read<NerdzApi>();
 
@@ -31,12 +35,25 @@ class _PmsPageState extends State<PmsPage> {
   void initState() {
     super.initState();
     _load();
-    _live = context.read<NotificationCenter>().events.where((e) => e.aboutPms).listen((_) => _load());
+    _center = context.read<NotificationCenter>();
+    _live = _center.events.where((e) => e.aboutPms).listen((_) => _load());
+    _unread = _center.counts.pms;
+    _center.addListener(_onCounts);
+    conversationChanges.addListener(_load);
+  }
+
+  /// A conversation was read next to the list, or elsewhere.
+  void _onCounts() {
+    if (_center.counts.pms == _unread) return;
+    _unread = _center.counts.pms;
+    _load();
   }
 
   @override
   void dispose() {
     _live?.cancel();
+    _center.removeListener(_onCounts);
+    conversationChanges.removeListener(_load);
     super.dispose();
   }
 
@@ -67,6 +84,7 @@ class _PmsPageState extends State<PmsPage> {
   Widget build(BuildContext context) {
     final me = context.watch<AppState>().myId;
     final list = _list;
+    final scheme = Theme.of(context).colorScheme;
     Widget body;
     if (list == null) {
       body = _error != null
@@ -124,7 +142,7 @@ class _PmsPageState extends State<PmsPage> {
                       margin: const EdgeInsets.only(left: 6),
                       width: 10,
                       height: 10,
-                      decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),
+                      decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
                     ),
                 ],
               ),
@@ -139,7 +157,7 @@ class _PmsPageState extends State<PmsPage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Messages')),
+      appBar: AppBar(title: const Text('Messages'), actions: columnActions(context)),
       floatingActionButton: FloatingActionButton(
         heroTag: 'new-pm',
         tooltip: 'New message',

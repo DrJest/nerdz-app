@@ -1,25 +1,42 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:highlight/highlight.dart' show Node, highlight;
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/bbcode/markdown.dart';
 import 'package:nerdz/nav.dart';
+import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/theme.dart';
+import 'package:nerdz/widgets/selectable_message.dart';
+import 'package:nerdz/widgets/video_player.dart';
 
 /// Renders a NERDZ message (BBCode, HTML-escaped as stored) as widgets.
 class MessageView extends StatefulWidget {
-  const new(this.message, {super.key, this.style, this.collapsedHeight});
+  const new(
+    this.message, {
+    super.key,
+    this.style,
+    this.collapsedHeight,
+    this.selectable = false,
+    this.onTap,
+    this.selectionActions = const {},
+  });
 
   final String message;
   final TextStyle? style;
 
   /// Long messages are cut at this height with a "Show more" button. Null: never.
   final double? collapsedHeight;
+
+  /// The text can be selected. [onTap] and [selectionActions] are the ones of [SelectableMessage].
+  final bool selectable;
+  final VoidCallback? onTap;
+  final Map<String, VoidCallback> selectionActions;
 
   @override
   State<MessageView> createState() => _MessageViewState();
@@ -29,6 +46,9 @@ class _MessageViewState extends State<MessageView> {
   final _recognizers = <GestureRecognizer>[];
   late List<BBNode> _nodes;
   bool _expanded = false;
+
+  /// It keeps its state (a video that plays) when the message is not cut anymore.
+  final GlobalKey<State<StatefulWidget>> _content = GlobalKey();
 
   @override
   void initState() {
@@ -60,14 +80,23 @@ class _MessageViewState extends State<MessageView> {
     _disposeRecognizers();
     final base = widget.style ?? Theme.of(context).textTheme.bodyMedium!.copyWith(height: 1.4);
     final builder = _Builder(context, _recognizers, base)..walk(_nodes, base);
-    final content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: builder.finish());
+    Widget content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: builder.finish());
+    if (widget.selectable) {
+      content = SelectableMessage(onTap: widget.onTap, actions: widget.selectionActions, child: content);
+    }
     final limit = widget.collapsedHeight;
-    if (limit == null || _expanded) return content;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return _Collapsible(maxHeight: limit, onExpand: () => setState(() => _expanded = true), child: content);
+    if (limit == null) return content;
+    content = NotificationListener<VideoStarted>(
+      key: _content,
+      onNotification: (_) {
+        if (!_expanded) setState(() => _expanded = true);
+        return true;
       },
+      child: content,
     );
+    return _expanded
+        ? content
+        : _Collapsible(maxHeight: limit, onExpand: () => setState(() => _expanded = true), child: content);
   }
 }
 
@@ -89,8 +118,27 @@ class _CollapsibleState extends State<_Collapsible> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    _measureLater();
   }
+
+  void _measureLater() => WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+
+  /// The images grow when they load, and the text when the column gets narrower.
+  bool _onSizeChanged(SizeChangedLayoutNotification _) {
+    _measureLater();
+    return true;
+  }
+
+  /// Not a scroll view: selecting text down to its edge would scroll it.
+  static Widget _cut(Widget child) => ClipRect(
+    child: OverflowBox(
+      minHeight: 0,
+      maxHeight: double.infinity,
+      alignment: Alignment.topCenter,
+      fit: OverflowBoxFit.deferToChild,
+      child: child,
+    ),
+  );
 
   void _measure() {
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
@@ -101,11 +149,15 @@ class _CollapsibleState extends State<_Collapsible> {
 
   @override
   Widget build(BuildContext context) {
-    final inner = KeyedSubtree(key: _key, child: widget.child);
+    final inner = NotificationListener<SizeChangedLayoutNotification>(
+      key: _key,
+      onNotification: _onSizeChanged,
+      child: SizeChangedLayoutNotifier(child: widget.child),
+    );
     if (!_overflows) {
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: widget.maxHeight + 40),
-        child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: inner),
+        child: _cut(inner),
       );
     }
     final bg = Theme.of(context).cardTheme.color ?? Theme.of(context).colorScheme.surface;
@@ -116,7 +168,7 @@ class _CollapsibleState extends State<_Collapsible> {
           children: [
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: widget.maxHeight),
-              child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: inner),
+              child: _cut(inner),
             ),
             Positioned(
               left: 0,
@@ -289,7 +341,7 @@ class _Builder {
         spans.add(
           TextSpan(
             text: n.text,
-            style: style.copyWith(fontFamily: 'monospace', backgroundColor: context.nc.quoteBg),
+            style: style.merge(monospace).copyWith(backgroundColor: context.nc.quoteBg),
           ),
         );
       } else if (n is BBTag) {
@@ -298,8 +350,57 @@ class _Builder {
     }
   }
 
-  void tag(BBTag t, TextStyle style) {
+  void _quote(BBTag t) {
     final nc = context.nc;
+    final inner = _Builder(context, recognizers, base)..walk(t.children, base);
+    // a comment quote names its author and links the comment:
+    // [commentquote=[user]bob[/user] [small][url="https://.../bob.12#c34"]→ c34[/url][/small]]
+    // or, in Markdown, [commentquote=[user]bob[/user] <small>[→ c34](/bob.12#c34)</small>]
+    final header = t.arg == null
+        ? const <BBNode>[]
+        : (MessageFormat.markdown ? parseMarkdownInline(t.arg!) : parseBBCode(t.arg!));
+    final user = header.whereType<BBTag>().where((h) => h.name == 'user').firstOrNull;
+    final source = _find(header, 'url');
+    final who = user != null ? user.text.trim() : (source != null ? '' : plainText(t.arg ?? ''));
+    final muted = base.copyWith(color: nc.muted, fontWeight: FontWeight.w600, fontSize: 12.5);
+    block(
+      Container(
+        decoration: BoxDecoration(
+          color: nc.quoteBg,
+          border: Border(left: BorderSide(color: Theme.of(context).colorScheme.primary, width: 3)),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (who.isNotEmpty || source != null)
+              Wrap(
+                spacing: 6,
+                children: [
+                  if (who.isNotEmpty)
+                    GestureDetector(
+                      onTap: () => openUser(context, who),
+                      child: Text('$who wrote:', style: muted),
+                    ),
+                  if (source?.arg != null)
+                    GestureDetector(
+                      onTap: () => openUrl(context, source.arg!),
+                      child: Text(
+                        source!.text.trim(),
+                        style: muted.copyWith(color: Theme.of(context).colorScheme.primary),
+                      ),
+                    ),
+                ],
+              ),
+            ...inner.finish(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void tag(BBTag t, TextStyle style) {
     switch (t.name) {
       case 'b':
         walk(t.children, style.copyWith(fontWeight: FontWeight.bold));
@@ -364,52 +465,7 @@ class _Builder {
       case 'code' || 'c':
         block(_Code(code: t.text, lang: t.arg ?? ''));
       case 'quote' || 'commentquote':
-        final inner = _Builder(context, recognizers, base)..walk(t.children, base);
-        // a comment quote names its author and links the comment:
-        // [commentquote=[user]bob[/user] [small][url="https://.../bob.12#c34"]→ c34[/url][/small]]
-        // or, in Markdown, [commentquote=[user]bob[/user] <small>[→ c34](/bob.12#c34)</small>]
-        final header = t.arg == null
-            ? const <BBNode>[]
-            : (MessageFormat.markdown ? parseMarkdownInline(t.arg!) : parseBBCode(t.arg!));
-        final user = header.whereType<BBTag>().where((h) => h.name == 'user').firstOrNull;
-        final source = _find(header, 'url');
-        final who = user != null ? user.text.trim() : (source != null ? '' : plainText(t.arg ?? ''));
-        final muted = base.copyWith(color: nc.muted, fontWeight: FontWeight.w600, fontSize: 12.5);
-        block(
-          Container(
-            decoration: BoxDecoration(
-              color: nc.quoteBg,
-              border: Border(left: BorderSide(color: Theme.of(context).colorScheme.primary, width: 3)),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (who.isNotEmpty || source != null)
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      if (who.isNotEmpty)
-                        GestureDetector(
-                          onTap: () => openUser(context, who),
-                          child: Text('$who wrote:', style: muted),
-                        ),
-                      if (source?.arg != null)
-                        GestureDetector(
-                          onTap: () => openUrl(context, source.arg!),
-                          child: Text(
-                            source!.text.trim(),
-                            style: muted.copyWith(color: Theme.of(context).colorScheme.primary),
-                          ),
-                        ),
-                    ],
-                  ),
-                ...inner.finish(),
-              ],
-            ),
-          ),
-        );
+        _quote(t);
       case 'spoiler' || 'hide':
         final inner = _Builder(context, recognizers, base)..walk(t.children, base);
         block(_Spoiler(label: t.arg == null ? 'Spoiler' : 'Spoiler: ${plainText(t.arg!)}', children: inner.finish()));
@@ -482,7 +538,7 @@ class _Builder {
   }
 }
 
-TextStyle _texFallback(TextStyle style) => style.copyWith(fontFamily: 'monospace', fontStyle: FontStyle.italic);
+TextStyle _texFallback(TextStyle style) => style.merge(monospace).copyWith(fontStyle: FontStyle.italic);
 
 /// A display formula, `[math]…[/math]`: centered on its own line, scrolling when it is wider.
 class _DisplayMath extends StatelessWidget {
@@ -575,7 +631,8 @@ class _Video extends StatelessWidget {
   }
 }
 
-/// A video of the media host: its poster with the play button; [openUrl] plays it.
+/// A video of the media host: its poster with the play button. It plays in its place in the wide
+/// layout; in the other one [openUrl] plays it.
 class MediaVideo extends StatelessWidget {
   const new({super.key, required this.id, required this.url});
   final String id;
@@ -584,25 +641,24 @@ class MediaVideo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = url.substring(0, url.length - '$id.webm'.length);
+    final poster = Stack(
+      alignment: Alignment.center,
+      children: [
+        CachedNetworkImage(
+          imageUrl: '$base$id.poster.webp',
+          fit: BoxFit.contain,
+          placeholder: (_, _) => Container(color: Colors.black, height: 200),
+          errorWidget: (_, _, _) => Container(color: Colors.black, height: 200),
+        ),
+        const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
+      ],
+    );
+    if (playsVideos && isWide(context)) return InlineVideo(url: url, poster: poster);
     return GestureDetector(
       onTap: () => openUrl(context, url),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 420),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              CachedNetworkImage(
-                imageUrl: '$base$id.poster.webp',
-                fit: BoxFit.contain,
-                placeholder: (_, _) => Container(color: Colors.black, height: 200),
-                errorWidget: (_, _, _) => Container(color: Colors.black, height: 200),
-              ),
-              const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
-            ],
-          ),
-        ),
+        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: poster),
       ),
     );
   }
@@ -663,6 +719,16 @@ const _langAliases = {
   'text': 'plaintext',
 };
 
+/// The colours of the code. Not the widget of flutter_highlight: its text can't be selected.
+List<TextSpan> _highlighted(List<Node> nodes, Map<String, TextStyle> theme) => [
+  for (final n in nodes)
+    TextSpan(
+      text: n.value,
+      style: theme[n.className],
+      children: n.children == null ? null : _highlighted(n.children!, theme),
+    ),
+];
+
 class _Code extends StatelessWidget {
   const new({required this.code, required this.lang});
   final String code;
@@ -673,24 +739,22 @@ class _Code extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final nc = context.nc;
     final language = _langAliases[lang.toLowerCase()] ?? lang.toLowerCase();
-    final theme = Map<String, TextStyle>.from(dark ? atomOneDarkTheme : atomOneLightTheme);
-    theme['root'] = (theme['root'] ?? const TextStyle()).copyWith(backgroundColor: Colors.transparent);
+    final theme = dark ? atomOneDarkTheme : atomOneLightTheme;
     final trimmed = code.replaceAll(RegExp(r'^\n+|\s+$'), '');
-    Widget body;
+    List<TextSpan> spans;
     try {
-      body = HighlightView(
-        trimmed,
-        language: language.isEmpty ? 'plaintext' : language,
-        theme: theme,
-        padding: const EdgeInsets.all(10),
-        textStyle: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.35),
-      );
+      final source = trimmed.replaceAll('\t', ' ' * 8);
+      spans = _highlighted(highlight.parse(source, language: language.isEmpty ? 'plaintext' : language).nodes!, theme);
     } on Object catch (_) {
-      body = Padding(
-        padding: const EdgeInsets.all(10),
-        child: Text(trimmed, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
-      );
+      spans = [TextSpan(text: trimmed)];
     }
+    final body = Padding(
+      padding: const EdgeInsets.all(10),
+      child: Text.rich(
+        TextSpan(children: spans),
+        style: monospace.copyWith(fontSize: 13, height: 1.35, color: theme['root']?.color),
+      ),
+    );
     return Container(
       decoration: BoxDecoration(
         color: nc.codeBg,
@@ -700,22 +764,24 @@ class _Code extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const SizedBox(width: 10),
-              Text(lang.isEmpty ? 'code' : lang, style: TextStyle(color: nc.muted, fontSize: 12)),
-              const Spacer(),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Copy',
-                iconSize: 16,
-                icon: const Icon(Icons.copy),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: trimmed));
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copied')));
-                },
-              ),
-            ],
+          SelectionContainer.disabled(
+            child: Row(
+              children: [
+                const SizedBox(width: 10),
+                Text(lang.isEmpty ? 'code' : lang, style: TextStyle(color: nc.muted, fontSize: 12)),
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Copy',
+                  iconSize: 16,
+                  icon: const Icon(Icons.copy),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: trimmed));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copied')));
+                  },
+                ),
+              ],
+            ),
           ),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: body),
         ],
@@ -757,9 +823,11 @@ class _SpoilerState extends State<_Spoiler> {
                   Icon(_open ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16, color: nc.muted),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      widget.label,
-                      style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600),
+                    child: SelectionContainer.disabled(
+                      child: Text(
+                        widget.label,
+                        style: TextStyle(color: nc.muted, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ),
                 ],

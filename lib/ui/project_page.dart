@@ -4,9 +4,10 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
+import 'package:nerdz/state/deck.dart';
+import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
-import 'package:nerdz/ui/people_page.dart';
 import 'package:nerdz/ui/project_form_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
@@ -90,7 +91,7 @@ class _ProjectPageState extends State<ProjectPage> {
           await api.deleteProject(p.info.id);
           if (!mounted) return;
           showInfo(context, 'Project deleted');
-          Navigator.of(context).pop();
+          leavePage(context);
         } on Object catch (e) {
           if (mounted) showError(context, e);
         }
@@ -114,7 +115,7 @@ class _ProjectPageState extends State<ProjectPage> {
     final p = _project;
     return Scaffold(
       appBar: AppBar(
-        title: Text(p?.info.name ?? ''),
+        title: ColumnTitle(p?.info.name ?? ''),
         actions: [
           if (p != null)
             PopupMenuButton<String>(
@@ -137,6 +138,7 @@ class _ProjectPageState extends State<ProjectPage> {
                 if (p.details?.owner ?? false) const PopupMenuItem(value: 'delete', child: Text('Delete project')),
               ],
             ),
+          ...columnActions(context),
         ],
       ),
       floatingActionButton: _canWrite
@@ -197,11 +199,11 @@ class _ProjectPageState extends State<ProjectPage> {
                           spacing: 14,
                           children: [
                             InkWell(
-                              onTap: () => push<void>(context, PeoplePage.project(p.info, 'members')),
+                              onTap: () => open<void>(context, PageSpec.people(p.info, 'members')),
                               child: Text('${d.members} members', style: TextStyle(color: nc.muted)),
                             ),
                             InkWell(
-                              onTap: () => push<void>(context, PeoplePage.project(p.info, 'followers')),
+                              onTap: () => open<void>(context, PageSpec.people(p.info, 'followers')),
                               child: Text('${d.followers} followers', style: TextStyle(color: nc.muted)),
                             ),
                           ],

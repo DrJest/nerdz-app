@@ -6,6 +6,9 @@ import 'package:nerdz/config.dart';
 import 'package:nerdz/state/release.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// The preference with the persistent columns of the wide layout.
+const savedColumnsKey = 'columns';
+
 enum SessionStatus { starting, loggedOut, loggedIn }
 
 /// The session (who is logged in) and the preferences of the app.
@@ -26,6 +29,9 @@ class AppState extends ChangeNotifier {
   bool busy = false;
   ThemeMode themeMode = ThemeMode.dark;
   bool notificationsEnabled = true;
+
+  /// The tour comes up the next time the layout gets wide: until the user closes it, or asks for it again.
+  bool tourWanted = false;
 
   /// The running version, once [start] has read it.
   Release? release;
@@ -50,6 +56,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     themeMode = ThemeMode.values.firstWhere((m) => m.name == prefs.getString('theme'), orElse: () => ThemeMode.dark);
     notificationsEnabled = prefs.getBool('notifications') ?? true;
+    tourWanted = prefs.getBool('tour') ?? true;
 
     if (Config.devAccessToken.isNotEmpty && !await api.restore()) {
       await api.setTokens(
@@ -115,6 +122,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> logout() async {
     await api.logout();
+    await (await SharedPreferences.getInstance()).remove(savedColumnsKey);
     me = null;
     status = SessionStatus.loggedOut;
     notifyListeners();
@@ -124,6 +132,12 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     notifyListeners();
     await (await SharedPreferences.getInstance()).setString('theme', mode.name);
+  }
+
+  Future<void> setTourWanted(bool wanted) async {
+    tourWanted = wanted;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('tour', wanted);
   }
 
   Future<void> setNotificationsEnabled(bool enabled) async {

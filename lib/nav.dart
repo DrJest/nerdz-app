@@ -4,27 +4,37 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/config.dart';
+import 'package:nerdz/state/deck.dart';
+import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/post_page.dart';
-import 'package:nerdz/ui/profile_page.dart';
-import 'package:nerdz/ui/project_page.dart';
-import 'package:nerdz/ui/search_page.dart';
 import 'package:nerdz/ui/video_page.dart';
+import 'package:nerdz/widgets/media_window.dart';
+import 'package:nerdz/widgets/video_player.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
-/// Opens [page]. A page with a [name] (what it shows: a post, a conversation) is not opened on
+/// The routes of [navigatorKey]'s navigator.
+final rootRoutes = RouteStack();
+
+/// Opens [page] on top of the one of [context]: in the wide layout, in its column.
+Future<T?> push<T>(BuildContext context, Widget page, {String? name}) => _push(
+  context,
+  MaterialPageRoute(
+    builder: (_) => page,
+    settings: RouteSettings(name: name),
+  ),
+);
+
+/// Pushes [route]. A page with a name (what it shows: a post, a conversation) is not opened on
 /// top of itself: back leads to the page before it, not to a copy.
-Future<T?> push<T>(BuildContext context, Widget page, {String? name}) {
+Future<T?> _push<T>(BuildContext context, Route<T> route) {
   final nav = Navigator.of(context);
+  final name = route.settings.name;
   if (name != null && _top(nav) == name) return Future<T?>.value();
-  return nav.push<T>(
-    MaterialPageRoute(
-      builder: (_) => page,
-      settings: RouteSettings(name: name),
-    ),
-  );
+  return nav.push<T>(route);
 }
 
 /// The name of the page on top (popUntil with a predicate that is true at once pops nothing).
@@ -37,44 +47,80 @@ String? _top(NavigatorState nav) {
   return name;
 }
 
-/// The name of a post's page: its board (name or id) and pid.
-String postPageName(BoardType type, Object board, int pid) =>
-    'post:${type == BoardType.project ? 'project' : 'user'}:${'$board'.toLowerCase()}:$pid';
+/// The columns, when the window is wide.
+Deck? deckOf(BuildContext context) => isWide(context) ? context.read<Deck?>() : null;
 
-/// The name of the conversation with [username].
-String conversationPageName(String username) => 'pm:${username.toLowerCase()}';
+/// Opens the page of [spec] ([page] when it is given, to build it from what is already loaded):
+/// on top of the others, or as a column in the wide layout. [onExisting] gets the state of the
+/// page when a column shows it already.
+Future<T?> open<T>(BuildContext context, PageSpec spec, {KeyedPage? page, void Function(Object? state)? onExisting}) {
+  final deck = deckOf(context);
+  if (deck == null) return _push<T>(context, SpecRoute<T>(spec, page ?? spec.build));
+  return deck.open<T>(spec, page: page, from: ColumnScope.read(context)?.column, onExisting: onExisting);
+}
 
-void openUser(BuildContext context, Object idOrName) => push<void>(context, ProfilePage(id: idOrName));
+/// Leaves the page of [context], when what it shows is gone or done: back to the one before, or
+/// closes its column.
+void leavePage(BuildContext context, [Object? result]) {
+  final nav = Navigator.of(context);
+  final scope = ColumnScope.read(context);
+  if (scope?.column case final column? when !nav.canPop()) {
+    scope!.deck.close(column, result);
+  } else {
+    nav.pop(result);
+  }
+}
 
-void openProject(BuildContext context, Object idOrName) => push<void>(context, ProjectPage(id: idOrName));
+void openUser(BuildContext context, Object idOrName) => open<void>(context, PageSpec.user(idOrName));
 
-void openPost(BuildContext context, Post post, {bool focusComment = false}) => push<void>(
+void openProject(BuildContext context, Object idOrName) => open<void>(context, PageSpec.project(idOrName));
+
+PageSpec postSpec(Post post) => PageSpec.post(post.type, post.to.id, post.pid, label: post.to.handle);
+
+void openPost(BuildContext context, Post post, {bool focusComment = false}) => open<void>(
   context,
-  PostPage(post: post, focusComment: focusComment),
-  name: postPageName(post.type, post.to.handle, post.pid),
+  postSpec(post),
+  page: (key) => PostPage(key: key, post: post, focusComment: focusComment),
 );
 
-/// Opens a post by reference. [boardName] names its page when [board] is an id. [at] and its
-/// author ([from], or [fromName]) name the comment a notification is about: the page scrolls to it.
+/// The comment a notification is about: when it was written, and its author (an id, or a name).
+typedef CommentRef = ({DateTime at, int? from, String? fromName});
+
+/// Opens a post by reference. [boardName] names its page when [board] is an id. The page scrolls
+/// to [comment].
 void openPostRef(
   BuildContext context,
   BoardType type,
   Object board,
   int pid, {
   String? boardName,
-  DateTime? at,
-  int? from,
-  String? fromName,
-}) => push<void>(
+  CommentRef? comment,
+}) => open<void>(
   context,
-  PostPage.ref(type: type, board: board, pid: pid, focusAt: at, focusFrom: from, focusFromName: fromName),
-  name: postPageName(type, boardName ?? board, pid),
+  PageSpec.post(type, board, pid, label: boardName ?? ''),
+  page: (key) => PostPage.ref(
+    key: key,
+    type: type,
+    board: board,
+    pid: pid,
+    focusAt: comment?.at,
+    focusFrom: comment?.from,
+    focusFromName: comment?.fromName,
+  ),
+  onExisting: (state) {
+    if (comment != null && state is CommentFocus) {
+      state.focusComment(comment.at, from: comment.from, fromName: comment.fromName);
+    }
+  },
 );
 
-void openHashtag(BuildContext context, String tag) => push<void>(context, SearchPage(initialQuery: '#$tag'));
+void openHashtag(BuildContext context, String tag) => open<void>(context, PageSpec.search('#$tag'));
 
-Future<void> openConversation(BuildContext context, Info user) =>
-    push<void>(context, ConversationPage(other: user), name: conversationPageName(user.username));
+Future<void> openConversation(BuildContext context, Info user) => open<void>(
+  context,
+  PageSpec.conversation(user),
+  page: (key) => ConversationPage(key: key, other: user),
+);
 
 /// NERDZ links are opened in the app: /user. /user.12 /project: /project:12
 bool _openInternal(BuildContext context, Uri uri) {
@@ -101,9 +147,17 @@ bool _openInternal(BuildContext context, Uri uri) {
 
 const _openableSchemes = {'http', 'https', 'mailto'};
 
-/// The videos of the media host are WebM: only the Android player reads them (not the one of iOS,
-/// and Linux has none). Elsewhere the videos play in the browser.
-bool get _playsVideos => defaultTargetPlatform == TargetPlatform.android;
+/// The videos of the media host are WebM: the players of Android and of Linux (LinuxVideoPlayer)
+/// read them, not the one of iOS. Elsewhere they play in the browser.
+bool get playsVideos => switch (defaultTargetPlatform) {
+  TargetPlatform.android || TargetPlatform.linux => true,
+  _ => false,
+};
+
+/// Whether the app plays the video at [url]. The files of the other hosts are mostly H.264, which
+/// the "good" plugins of GStreamer do not decode: only on Android, on Linux in the browser.
+bool _playsVideo(String url) =>
+    mediaVideoId(url) != null ? playsVideos : defaultTargetPlatform == TargetPlatform.android && isVideoFile(url);
 
 /// Opens a link: what is on NERDZ in the app (a video file too, of any host, unless [inBrowser]),
 /// the rest in the browser.
@@ -117,7 +171,11 @@ Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false})
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
     return;
   }
-  if (!inBrowser && _playsVideos && isVideoFile(u)) {
+  if (!inBrowser && _playsVideo(u)) {
+    if (isWide(context)) {
+      await showVideoWindow(context, u);
+      return;
+    }
     await push<void>(context, VideoPage(url: u));
     return;
   }
@@ -136,6 +194,10 @@ String webUrlOf(Post p) {
 String webUrlOfBoard(Info info) => '${Config.siteUrl}/${Uri.encodeComponent(info.handle)}${info.isProject ? ':' : '.'}';
 
 void openImage(BuildContext context, String url) {
+  if (isWide(context)) {
+    showImageWindow(context, url);
+    return;
+  }
   push<void>(
     context,
     Scaffold(
