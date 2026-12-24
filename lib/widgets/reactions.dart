@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
@@ -11,6 +10,7 @@ import 'package:nerdz/state/reaction_set.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/steady_image.dart';
 import 'package:provider/provider.dart';
 
 /// The largest image the media host takes for a reaction.
@@ -83,12 +83,12 @@ class ReactionPicture extends StatelessWidget {
   final bool animated;
 
   @override
-  Widget build(BuildContext context) => CachedNetworkImage(
-    imageUrl: animated && !MediaQuery.disableAnimationsOf(context) ? image.url : image.still,
+  Widget build(BuildContext context) => Image(
+    image: SteadyNetworkImage(animated && !MediaQuery.disableAnimationsOf(context) ? image.url : image.still),
     height: size,
     fit: BoxFit.contain,
-    placeholder: (_, _) => SizedBox.square(dimension: size),
-    errorWidget: (_, _, _) => Text(':${image.name}:', maxLines: 1, overflow: TextOverflow.ellipsis),
+    frameBuilder: (_, child, frame, _) => frame == null ? SizedBox.square(dimension: size) : child,
+    errorBuilder: (_, _, _) => Text(':${image.name}:', maxLines: 1, overflow: TextOverflow.ellipsis),
   );
 }
 

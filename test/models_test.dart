@@ -15,6 +15,25 @@ Map<String, dynamic> _info(int id, String username, {String type = 'user'}) => {
 };
 
 void main() {
+  test('the plain texts of a profile are unescaped, its Markdown biography is not', () {
+    final u = UserProfile.fromJson({
+      'info': _info(1, 'tester'),
+      'contacts': {'website': 'https://example.com/?a=1&amp;b=2'},
+      'personal': {
+        'name': 'Conan',
+        'surname': 'O&#039;Brien',
+        'biography': '`&quot;`',
+        'quotes': ['&quot;Hello&quot;', ''],
+        'interests': ['R&amp;D'],
+      },
+    });
+    expect(u.quotes, ['"Hello"']);
+    expect(u.fullName, "Conan O'Brien");
+    expect(u.interests, ['R&D']);
+    expect(u.contacts['website'], 'https://example.com/?a=1&b=2');
+    expect(u.biography, '`&quot;`');
+  });
+
   test('post from the API JSON', () {
     final p = Post.fromJson({
       'hpid': 8,

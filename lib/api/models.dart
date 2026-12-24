@@ -1,5 +1,7 @@
 // Models of the NERDZ API responses.
 
+import 'package:nerdz/bbcode/bbcode.dart';
+
 DateTime _time(dynamic v) {
   if (v is String) {
     final t = DateTime.tryParse(v);
@@ -10,6 +12,9 @@ DateTime _time(dynamic v) {
 
 int _int(dynamic v) => v is int ? v : (v is num ? v.toInt() : int.tryParse('$v') ?? 0);
 String _str(dynamic v) => v == null ? '' : '$v';
+
+/// A plain text the server stores, and sends, escaped for HTML.
+String _text(dynamic v) => unescapeHtml(_str(v));
 bool _bool(dynamic v) => v == true;
 
 /// A board: a user profile or a project.
@@ -137,18 +142,18 @@ class UserProfile {
     final personal = (j['personal'] as Map<String, dynamic>?) ?? {};
     final contacts = <String, String>{};
     (j['contacts'] as Map<String, dynamic>? ?? {}).forEach((k, v) {
-      if (v is String && v.trim().isNotEmpty) contacts[k] = v.trim();
+      if (v is String && v.trim().isNotEmpty) contacts[k] = _text(v).trim();
     });
     final birthday = personal['birthday'] == null ? null : _time(personal['birthday']);
     return UserProfile(
       info: Info.fromJson(j['info'] as Map<String, dynamic>),
       contacts: contacts,
-      fullName: '${_str(personal['name'])} ${_str(personal['surname'])}'.trim(),
+      fullName: '${_text(personal['name'])} ${_text(personal['surname'])}'.trim(),
       birthday: birthday != null && birthday.year > 1900 ? birthday : null,
       online: _bool(personal['online']),
       biography: _str(personal['biography']),
-      quotes: ((personal['quotes'] as List?) ?? []).map(_str).where((q) => q.trim().isNotEmpty).toList(),
-      interests: ((personal['interests'] as List?) ?? []).map(_str).toList(),
+      quotes: ((personal['quotes'] as List?) ?? []).map(_text).where((q) => q.trim().isNotEmpty).toList(),
+      interests: ((personal['interests'] as List?) ?? []).map(_text).toList(),
       timezone: _str(personal['timezone']),
       relation: j['relation'] is Map<String, dynamic>
           ? UserRelation.fromJson(j['relation'] as Map<String, dynamic>)
