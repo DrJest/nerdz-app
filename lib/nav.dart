@@ -5,10 +5,12 @@ import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/config.dart';
 import 'package:nerdz/state/deck.dart';
+import 'package:nerdz/state/linux_video.dart';
 import 'package:nerdz/state/page_spec.dart';
 import 'package:nerdz/ui/conversation_page.dart';
 import 'package:nerdz/ui/post_page.dart';
 import 'package:nerdz/ui/video_page.dart';
+import 'package:nerdz/widgets/codecs_bar.dart';
 import 'package:nerdz/widgets/media_window.dart';
 import 'package:nerdz/widgets/video_player.dart';
 import 'package:provider/provider.dart';
@@ -154,10 +156,16 @@ bool get playsVideos => switch (defaultTargetPlatform) {
   _ => false,
 };
 
-/// Whether the app plays the video at [url]. The files of the other hosts are mostly H.264, which
-/// the "good" plugins of GStreamer do not decode: only on Android, on Linux in the browser.
-bool _playsVideo(String url) =>
-    mediaVideoId(url) != null ? playsVideos : defaultTargetPlatform == TargetPlatform.android && isVideoFile(url);
+/// Whether the app plays the video at [url]. The files of the other hosts are mostly H.264: on Linux
+/// it takes plugins of GStreamer that may not be installed. Without them they open in the browser,
+/// and [codecsNotice] says why.
+Future<bool> playsVideo(String url) async {
+  if (mediaVideoId(url) != null) return playsVideos;
+  if (!playsVideos || !isVideoFile(url)) return false;
+  if (defaultTargetPlatform != TargetPlatform.linux || await LinuxVideoPlayer.playsFiles()) return true;
+  await codecsNotice.show();
+  return false;
+}
 
 /// Opens a link: what is on NERDZ in the app (a video file too, of any host, unless [inBrowser]),
 /// the rest in the browser.
@@ -171,7 +179,9 @@ Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false})
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
     return;
   }
-  if (!inBrowser && _playsVideo(u)) {
+  final inApp = !inBrowser && await playsVideo(u);
+  if (!context.mounted) return;
+  if (inApp) {
     if (isWide(context)) {
       await showVideoWindow(context, u);
       return;

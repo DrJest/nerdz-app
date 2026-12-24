@@ -665,7 +665,7 @@ class MediaVideo extends StatelessWidget {
 }
 
 /// A video file of another host: it has no poster, so the play button over the name of the file
-/// and its host; [openUrl] plays it. Nothing is loaded from the host before that.
+/// and its host. It plays like [MediaVideo]. Nothing is loaded from the host before that.
 class VideoFile extends StatelessWidget {
   const new({super.key, required this.url});
   final String url;
@@ -673,30 +673,29 @@ class VideoFile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final uri = Uri.parse(url);
+    final poster = Container(
+      color: Colors.black,
+      height: 200,
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
+          const SizedBox(height: 8),
+          Text(
+            '${uri.pathSegments.last} · ${uri.host}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+    if (playsVideos && isWide(context)) return InlineVideo(url: url, poster: poster);
     return GestureDetector(
       onTap: () => openUrl(context, url),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          color: Colors.black,
-          height: 200,
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
-              const SizedBox(height: 8),
-              Text(
-                '${uri.pathSegments.last} · ${uri.host}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: ClipRRect(borderRadius: BorderRadius.circular(8), child: poster),
     );
   }
 }

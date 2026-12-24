@@ -213,14 +213,28 @@ static void send_ready(Player* player) {
   send(player, "initialized", args);
 }
 
-static void send_error(Player* player, GstMessage* message) {
-  g_autoptr(GError) error = nullptr;
-  g_autofree gchar* details = nullptr;
-  gst_message_parse_error(message, &error, &details);
-  g_warning("Video: %s (%s)", error->message, details);
+// The video cannot go on.
+static void fail(Player* player, const gchar* error) {
   FlValue* args = fl_value_new_map();
-  fl_value_set_string_take(args, "message", fl_value_new_string(error->message));
+  fl_value_set_string_take(args, "message", fl_value_new_string(error));
   send(player, "error", args);
+  player->playing = FALSE;
+  gst_element_set_state(player->pipeline, GST_STATE_NULL);
+}
+
+// Whether [message] says that no decoder is installed for the images of the video.
+// GStreamer would play the sound alone.
+static gboolean misses_video_decoder(GstMessage* message) {
+  const GstStructure* missing = gst_message_get_structure(message);
+  if (missing == nullptr || !gst_structure_has_name(missing, "missing-plugin") ||
+      g_strcmp0(gst_structure_get_string(missing, "type"), "decoder") != 0)
+    return FALSE;
+  const GValue* detail = gst_structure_get_value(missing, "detail");
+  if (detail == nullptr || !GST_VALUE_HOLDS_CAPS(detail)) return FALSE;
+  const GstCaps* caps = gst_value_get_caps(detail);
+  return !gst_caps_is_any(caps) && !gst_caps_is_empty(caps) &&
+         g_str_has_prefix(
+             gst_structure_get_name(gst_caps_get_structure(caps, 0)), "video/");
 }
 
 static gboolean bus_cb(GstBus* bus, GstMessage* message, gpointer user_data) {
@@ -255,11 +269,18 @@ static gboolean bus_cb(GstBus* bus, GstMessage* message, gpointer user_data) {
     case GST_MESSAGE_EOS:
       send(player, "completed", nullptr);
       break;
-    case GST_MESSAGE_ERROR:
-      send_error(player, message);
-      player->playing = FALSE;
-      gst_element_set_state(player->pipeline, GST_STATE_NULL);
+    case GST_MESSAGE_ELEMENT:
+      if (misses_video_decoder(message))
+        fail(player, "No decoder for this video is installed");
       break;
+    case GST_MESSAGE_ERROR: {
+      g_autoptr(GError) error = nullptr;
+      g_autofree gchar* details = nullptr;
+      gst_message_parse_error(message, &error, &details);
+      g_warning("Video: %s (%s)", error->message, details);
+      fail(player, error->message);
+      break;
+    }
     default:
       break;
   }
@@ -331,6 +352,27 @@ static Player* player_new(const gchar* url) {
   return player;
 }
 
+// Whether playbin finds a decoder of [format].
+static gboolean decodes(const gchar* format) {
+  g_autoptr(GstCaps) caps = gst_caps_from_string(format);
+  GList* decoders = gst_element_factory_list_get_elements(
+      GST_ELEMENT_FACTORY_TYPE_DECODER, GST_RANK_MARGINAL);
+  GList* able =
+      gst_element_factory_list_filter(decoders, caps, GST_PAD_SINK, FALSE);
+  const gboolean found = able != nullptr;
+  gst_plugin_feature_list_free(able);
+  gst_plugin_feature_list_free(decoders);
+  return found;
+}
+
+// Whether the usual video files play: H.264 and AAC, not in the "good" plugins.
+// They come with gst-libav or the "bad" ones, as each distribution builds them:
+// the decoders count, not the packages.
+static gboolean plays_files() {
+  return gst_init_check(nullptr, nullptr, nullptr) && decodes("video/x-h264") &&
+         decodes("audio/mpeg,mpegversion=4");
+}
+
 // The number at [key] of [args], or 0.
 static double number_at(FlValue* args, const gchar* key) {
   FlValue* value = fl_value_lookup_string(args, key);
@@ -395,6 +437,9 @@ static void call_cb(FlMethodChannel* channel, FlMethodCall* call,
     // the app started again (a hot restart)
     g_hash_table_remove_all(players);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(name, "playsFiles") == 0) {
+    g_autoptr(FlValue) plays = fl_value_new_bool(plays_files());
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(plays));
   } else if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   } else if (g_strcmp0(name, "create") == 0) {

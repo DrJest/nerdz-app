@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +8,12 @@ import 'package:nerdz/config.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/video_page.dart';
+import 'package:nerdz/widgets/codecs_bar.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/notice_bar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -75,6 +79,19 @@ class _FakePlayer extends VideoPlayerPlatform {
 
   @override
   Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox.expand();
+}
+
+class _FakeBrowser extends UrlLauncherPlatform {
+  final opened = <String>[];
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return true;
+  }
 }
 
 void main() {
@@ -171,9 +188,18 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(Brightness.dark),
+          builder: (_, child) => CodecsBar(child: child!),
           home: Scaffold(body: ListView(children: children)),
         ),
       );
+    }
+
+    // whether GStreamer decodes the usual files
+    void codecs(WidgetTester tester, {required bool installed}) {
+      const channel = MethodChannel('eu.nerdz.app/video');
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(channel, (c) async => c.method == 'playsFiles' ? installed : null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     }
 
     // the player holds a timer while it plays
@@ -228,19 +254,63 @@ void main() {
       await end(tester);
     }, variant: platforms);
 
-    testWidgets('a video file of another host plays in a window, on Android only', (tester) async {
-      await pumpWide(tester, const [MessageView('[video]https://files.example.com/pcb4l9.mp4[/video]')]);
+    testWidgets('a video file of another host plays in its place too, and from a link in a window', (tester) async {
+      codecs(tester, installed: true);
+      const file = 'https://files.example.com/pcb4l9.mp4';
+      await pumpWide(tester, const [MessageView('[video]$file[/video]\n\n[video]$url[/video]')]);
+      // twice: one player
+      await tester.tap(find.byType(VideoFile));
       await tester.tap(find.byType(VideoFile));
       await settle(tester);
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        expect(find.byType(Dialog), findsOneWidget);
-        expect(player.playing, {1});
-      } else {
-        expect(find.byType(Dialog), findsNothing);
-        expect(player.calls, isEmpty);
-      }
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.descendant(of: find.byType(VideoFile), matching: find.byType(VideoPlayer)), findsOneWidget);
+      expect(player.calls.where((c) => c.startsWith('create')), ['create $file']);
+      expect(player.playing, {1});
+
+      // one at a time, with the ones of the media host
+      await tester.tap(find.byType(MediaVideo));
+      await settle(tester);
+      expect(player.playing, {2});
+
+      unawaited(openUrl(tester.element(find.byType(VideoFile)), file));
+      await settle(tester);
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(player.playing, {3});
       await end(tester);
     }, variant: platforms);
+
+    testWidgets('without its decoders it opens in the browser, and a bar says why until dismissed', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      codecs(tester, installed: false);
+      final browser = _FakeBrowser();
+      final before = UrlLauncherPlatform.instance;
+      UrlLauncherPlatform.instance = browser;
+      addTearDown(() => UrlLauncherPlatform.instance = before);
+      const file = 'https://files.example.com/pcb4l9.mp4';
+      await pumpWide(tester, const [MessageView('[video]$file[/video]\n\n[video]$url[/video]')]);
+      final bar = find.byType(NoticeBar);
+      expect(bar, findsNothing);
+
+      await tester.tap(find.byType(VideoFile));
+      await settle(tester);
+      expect(browser.opened, [file]);
+      expect(player.calls, isEmpty);
+      expect(bar, findsOneWidget);
+
+      await tester.tap(find.text('Dismiss'));
+      await settle(tester);
+      expect(bar, findsNothing);
+      await tester.tap(find.byType(VideoFile));
+      await settle(tester);
+      expect(browser.opened, [file, file]);
+      expect(bar, findsNothing);
+
+      // the ones of the media host play all the same
+      await tester.tap(find.byType(MediaVideo));
+      await settle(tester);
+      expect(player.playing, {1});
+      await end(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('only one plays, and only in sight', (tester) async {
       await pumpWide(tester, const [

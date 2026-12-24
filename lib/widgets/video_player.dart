@@ -116,6 +116,15 @@ class _InlineVideoState extends State<InlineVideo> {
     if (!at.overlaps(Offset.zero & (list! as RenderBox).size)) _pause();
   }
 
+  /// In the browser, if the app cannot play it.
+  Future<void> _open() async {
+    final url = widget.url;
+    final plays = await playsVideo(url);
+    // tapped twice, or another video by now
+    if (!mounted || _playback != null || widget.url != url) return;
+    plays ? _start() : await openUrl(context, url);
+  }
+
   void _start() {
     const VideoStarted().dispatch(context);
     setState(() => _playback = _Playback(widget.url));
@@ -141,7 +150,7 @@ class _InlineVideoState extends State<InlineVideo> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: switch (_playback) {
-          null => GestureDetector(onTap: _start, child: widget.poster),
+          null => GestureDetector(onTap: _open, child: widget.poster),
           final playback => _Player(
             key: ObjectKey(playback),
             playback: playback,
