@@ -9,6 +9,7 @@ import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/composer_page.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/avatar_editor.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_list.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
@@ -191,11 +192,16 @@ class _ProfilePageState extends State<ProfilePage> {
               children: [
                 Stack(
                   children: [
-                    Avatar(info: u.info, size: 72),
+                    if (_isMe)
+                      AvatarEditor(info: u.info, size: 72, onChanged: _load)
+                    else
+                      Avatar(info: u.info, size: 72),
                     if (u.online)
                       Positioned(
                         right: 2,
-                        bottom: 2,
+                        // the pencil of the user's own picture is at the bottom
+                        top: _isMe ? 2 : null,
+                        bottom: _isMe ? null : 2,
                         child: Container(
                           width: 14,
                           height: 14,

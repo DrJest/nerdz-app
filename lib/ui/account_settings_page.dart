@@ -12,6 +12,7 @@ import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/deck.dart';
 import 'package:nerdz/util.dart';
 import 'package:nerdz/widgets/avatar.dart';
+import 'package:nerdz/widgets/avatar_editor.dart';
 import 'package:provider/provider.dart';
 
 /// The labels and hints of the contacts of a profile.
@@ -200,6 +201,22 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> with DraftHol
       padding: const EdgeInsets.only(bottom: 24),
       children: [
         const _Section('Profile'),
+        if (context.watch<AppState>().me case final me?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Row(
+              children: [
+                AvatarEditor(info: me.info, size: 72),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Your profile picture: the central square of an image. It changes at once.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
         _field(
           'biography',
           'Biography',
