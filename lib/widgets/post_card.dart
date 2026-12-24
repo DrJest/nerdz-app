@@ -15,6 +15,7 @@ import 'package:nerdz/widgets/avatar.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_drag.dart';
 import 'package:nerdz/widgets/post_extras.dart';
+import 'package:nerdz/widgets/reactions.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:nerdz/widgets/selectable_message.dart';
 import 'package:provider/provider.dart';
@@ -115,6 +116,11 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
     }
   }
 
+  void _reacted() {
+    if (mounted) setState(() {});
+    postChanges.changed(post);
+  }
+
   Future<void> _toggle(String what) async {
     try {
       switch (what) {
@@ -201,6 +207,8 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
         } on Object catch (e) {
           if (mounted) showError(context, e);
         }
+      case 'reactions':
+        await showReactions(context, ReactionTarget.post(post));
       case 'history':
         await _history();
       case 'bookmark' || 'lurk' || 'lock':
@@ -309,6 +317,7 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
                 onTap: widget.full ? null : () => openPost(context, post),
               ),
             ),
+            ReactionBar(target: ReactionTarget.post(post), onChanged: _reacted),
             const SizedBox(height: 4),
             _actions(),
           ],
@@ -389,6 +398,7 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
           icon: Icon(_expanded ? Icons.chat_bubble : Icons.chat_bubble_outline, size: 18),
           label: Text('${post.comments}'),
         ),
+        ReactionButton(target: ReactionTarget.post(post), onChanged: _reacted),
         const Spacer(),
         IconButton(
           tooltip: post.bookmarked ? 'Remove bookmark' : 'Bookmark',
@@ -452,6 +462,11 @@ class _PostCardState extends State<PostCard> with AutomaticKeepAliveClientMixin 
           leading: Icon(post.closed ? Icons.lock_open_outlined : Icons.lock_outline),
           title: Text(post.closed ? 'Reopen comments' : 'Close comments'),
         ),
+      ),
+    if (post.reactions.isNotEmpty)
+      const PopupMenuItem(
+        value: 'reactions',
+        child: ListTile(leading: Icon(Icons.add_reaction_outlined), title: Text('Who reacted')),
       ),
     if (post.revisions > 0)
       const PopupMenuItem(

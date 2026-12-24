@@ -229,7 +229,7 @@ class ProjectProfile {
 }
 
 /// A post on a user board or on a project.
-class Post {
+class Post implements Reactable {
   new({
     required this.hpid,
     required this.pid,
@@ -254,6 +254,7 @@ class Post {
     required this.canDelete,
     required this.vote,
     required this.locked,
+    this.reactions = const [],
   });
 
   factory fromJson(Map<String, dynamic> j) => Post(
@@ -280,6 +281,7 @@ class Post {
     canDelete: _bool(j['canDelete']),
     vote: _int(j['vote']),
     locked: _bool(j['locked']),
+    reactions: _reactions(j['reactions']),
   );
 
   final int hpid;
@@ -306,6 +308,9 @@ class Post {
   int vote;
   bool locked;
 
+  @override
+  List<ReactionCount> reactions;
+
   /// Takes what can change from [p], the same post loaded again.
   void update(Post p) {
     message = p.message;
@@ -320,6 +325,7 @@ class Post {
     canLurk = p.canLurk;
     vote = p.vote;
     locked = p.locked;
+    reactions = p.reactions;
   }
 
   bool get isProject => type == BoardType.project;
@@ -330,7 +336,7 @@ class Post {
   bool get onOwnBoard => !isProject && from.id == to.id;
 }
 
-class Comment {
+class Comment implements Reactable {
   new({
     required this.hcid,
     required this.hpid,
@@ -343,6 +349,7 @@ class Comment {
     required this.rate,
     required this.vote,
     this.revisions = 0,
+    this.reactions = const [],
   });
   factory fromJson(Map<String, dynamic> j) => Comment(
     hcid: _int(j['hcid']),
@@ -356,6 +363,7 @@ class Comment {
     rate: _int(j['rate']),
     vote: _int(j['vote']),
     revisions: _int(j['revisions']),
+    reactions: _reactions(j['reactions']),
   );
 
   final int hcid;
@@ -371,6 +379,61 @@ class Comment {
 
   /// The number of earlier versions: the comment was edited.
   int revisions;
+
+  @override
+  List<ReactionCount> reactions;
+}
+
+/// What the users can react to: a post, a comment, a private message.
+abstract interface class Reactable {
+  /// The reactions to it, the first added first.
+  abstract List<ReactionCount> reactions;
+}
+
+/// A reaction the users can choose: [url] is its animation, [still] a frame of it.
+class ReactionImage {
+  const new(this.name, this.url, this.still, {this.from});
+
+  factory fromJson(Map<String, dynamic> j) => ReactionImage(
+    _str(j['name']),
+    _str(j['url']),
+    _str(j['still']),
+    from: j['from'] == null ? null : _int((j['from'] as Map<String, dynamic>)['id']),
+  );
+
+  final String name;
+  final String url;
+  final String still;
+
+  /// The id of who uploaded it; null in the basic set, and in the reactions of a message.
+  final int? from;
+}
+
+/// How many users added the reaction [image] to a message, and whether the current one did.
+class ReactionCount {
+  const new(this.image, this.count, {required this.reacted});
+
+  factory fromJson(Map<String, dynamic> j) =>
+      ReactionCount(ReactionImage.fromJson(j), _int(j['count']), reacted: _bool(j['reacted']));
+
+  final ReactionImage image;
+  final int count;
+  final bool reacted;
+}
+
+List<ReactionCount> _reactions(dynamic j) => [
+  for (final r in j as List<dynamic>? ?? const <dynamic>[]) ReactionCount.fromJson(r as Map<String, dynamic>),
+];
+
+/// A reaction of [user] to a message: the one called [name].
+class Reaction {
+  const new(this.user, this.name);
+
+  factory fromJson(Map<String, dynamic> j) =>
+      Reaction(Info.fromJson(j['from'] as Map<String, dynamic>), _str(j['reaction']));
+
+  final Info user;
+  final String name;
 }
 
 /// A vote on a post or a comment: [vote] is 1 or -1.
@@ -550,7 +613,7 @@ class Conversation {
   bool get unread => toRead;
 }
 
-class Pm {
+class Pm implements Reactable {
   new({
     required this.pmid,
     required this.from,
@@ -559,6 +622,9 @@ class Pm {
     required this.time,
     required this.toRead,
     required this.canDelete,
+    this.rate = 0,
+    this.vote = 0,
+    this.reactions = const [],
   });
 
   factory fromJson(Map<String, dynamic> j) => Pm(
@@ -569,6 +635,9 @@ class Pm {
     time: _time(j['time']),
     toRead: _bool(j['toRead']),
     canDelete: _bool(j['canDelete']),
+    rate: _int(j['rate']),
+    vote: _int(j['vote']),
+    reactions: _reactions(j['reactions']),
   );
 
   final int pmid;
@@ -578,6 +647,11 @@ class Pm {
   final DateTime time;
   final bool toRead;
   final bool canDelete;
+  int rate;
+  int vote;
+
+  @override
+  List<ReactionCount> reactions;
 }
 
 class NotificationItem {

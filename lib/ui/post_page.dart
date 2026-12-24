@@ -19,6 +19,7 @@ import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
 import 'package:nerdz/widgets/post_card.dart';
 import 'package:nerdz/widgets/post_extras.dart';
+import 'package:nerdz/widgets/reactions.dart';
 import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:nerdz/widgets/selectable_message.dart';
@@ -470,6 +471,8 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
         await _mute(c);
       case 'votes':
         await showVotes(context, (api) => api.commentVotes(p, c));
+      case 'reactions':
+        await showReactions(context, ReactionTarget.comment(p, c));
       case 'history':
         await push<void>(
           context,
@@ -563,6 +566,11 @@ class _PostPageState extends State<PostPage> with OnScreen, DraftHolder implemen
         key: c.hcid == _focusHcid ? _focusKey : ValueKey(c.hcid),
         highlight: c.hcid == _focusHcid,
         comment: c,
+        post: _post!,
+        onReacted: () {
+          if (mounted) setState(() {});
+          _share([c]);
+        },
         muted: _muted.contains(c.from.id),
         onVote: (v) => _voteComment(c, v),
         onMenu: (a) => _commentMenu(c, a),
@@ -648,6 +656,8 @@ class _CommentTile extends StatelessWidget {
   const new({
     super.key,
     required this.comment,
+    required this.post,
+    required this.onReacted,
     required this.onVote,
     required this.onMenu,
     this.highlight = false,
@@ -655,6 +665,8 @@ class _CommentTile extends StatelessWidget {
   });
 
   final Comment comment;
+  final Post post;
+  final VoidCallback onReacted;
   final bool highlight;
 
   /// The author's comments on this post don't notify the current user.
@@ -732,6 +744,7 @@ class _CommentTile extends StatelessWidget {
                     ],
                   ),
                   MessageView(c.message, selectable: true),
+                  ReactionBar(target: ReactionTarget.comment(post, c), onChanged: onReacted),
                   Row(
                     children: [
                       _small(context, Icons.arrow_upward, c.vote == 1, nc.good, () => onVote(1)),
@@ -751,6 +764,7 @@ class _CommentTile extends StatelessWidget {
                         ),
                       ),
                       _small(context, Icons.arrow_downward, c.vote == -1, nc.bad, () => onVote(-1)),
+                      ReactionButton(target: ReactionTarget.comment(post, c), onChanged: onReacted, size: 16),
                     ],
                   ),
                 ],
@@ -769,6 +783,7 @@ class _CommentTile extends StatelessWidget {
       if (c.canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
       if (c.canDelete) const PopupMenuItem(value: 'delete', child: Text('Delete')),
       const PopupMenuItem(value: 'votes', child: Text('Who voted')),
+      if (c.reactions.isNotEmpty) const PopupMenuItem(value: 'reactions', child: Text('Who reacted')),
       if (c.revisions > 0) const PopupMenuItem(value: 'history', child: Text('Edit history')),
       if (c.from.id != context.read<AppState>().myId) ...[
         PopupMenuItem(

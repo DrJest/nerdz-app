@@ -254,6 +254,10 @@ class NerdzApi {
 
   static String boardPath(BoardType type, int id) => type == BoardType.project ? '/projects/$id' : '/users/$id';
   static String postPath(Post p) => '${boardPath(p.type, p.to.id)}/posts/${p.pid}';
+  static String commentPath(Post p, Comment c) => '${postPath(p)}/comments/${c.hcid}';
+
+  /// A message of the conversation with the user [other].
+  static String pmPath(int other, int pmid) => '/me/pms/$other/$pmid';
 
   /// The home: posts from users and projects. [older] is the last post received.
   Future<List<Post>> home({Post? older, bool following = false, String? lang, int n = 20}) async {
@@ -344,19 +348,18 @@ class NerdzApi {
       Comment.fromJson(_obj(await post('${postPath(p)}/comments', {'message': message})));
 
   Future<Comment> editComment(Post p, Comment c, String message) async =>
-      Comment.fromJson(_obj(await put('${postPath(p)}/comments/${c.hcid}', {'message': message})));
+      Comment.fromJson(_obj(await put(commentPath(p, c), {'message': message})));
 
-  Future<void> deleteComment(Post p, Comment c) => delete('${postPath(p)}/comments/${c.hcid}');
+  Future<void> deleteComment(Post p, Comment c) => delete(commentPath(p, c));
 
-  Future<void> voteComment(Post p, Comment c, int vote) =>
-      post('${postPath(p)}/comments/${c.hcid}/votes', {'vote': vote});
+  Future<void> voteComment(Post p, Comment c, int vote) => post('${commentPath(p, c)}/votes', {'vote': vote});
 
   Future<List<Vote>> commentVotes(Post p, Comment c) async =>
-      _list(await get('${postPath(p)}/comments/${c.hcid}/votes'), Vote.fromJson).where((v) => v.vote != 0).toList();
+      _list(await get('${commentPath(p, c)}/votes'), Vote.fromJson).where((v) => v.vote != 0).toList();
 
   /// The earlier versions of the comment, the oldest first.
   Future<List<Revision>> commentRevisions(Post p, Comment c) async =>
-      _list(await get('${postPath(p)}/comments/${c.hcid}/revisions'), Revision.fromJson);
+      _list(await get('${commentPath(p, c)}/revisions'), Revision.fromJson);
 
   // ---- private messages -------------------------------------------------------------------
 
@@ -371,7 +374,9 @@ class NerdzApi {
 
   Future<void> deleteConversation(int other) => delete('/me/pms/$other');
 
-  Future<void> deletePm(int other, int pmid) => delete('/me/pms/$other/$pmid');
+  Future<void> deletePm(int other, int pmid) => delete(pmPath(other, pmid));
+
+  Future<void> votePm(int other, int pmid, int vote) => post('${pmPath(other, pmid)}/votes', {'vote': vote});
 
   // ---- notifications ----------------------------------------------------------------------
 
@@ -456,6 +461,26 @@ class NerdzApi {
     });
     return _list(data, Post.fromJson);
   }
+
+  // ---- reactions --------------------------------------------------------------------------
+
+  /// The reactions to choose from: the basic set, then the ones the users uploaded.
+  Future<List<ReactionImage>> reactionImages() async => _list(await get('/reactions'), ReactionImage.fromJson);
+
+  /// Who reacted to [message], the path of a post, a comment or a private message.
+  Future<List<Reaction>> reactions(String message) async => _list(await get('$message/reactions'), Reaction.fromJson);
+
+  /// Adds the reaction [name] of the user to [message], given as to [reactions], or removes it.
+  Future<void> react(String message, String name, bool add) =>
+      add ? post('$message/reactions', {'reaction': name}) : delete('$message/reactions/$name');
+
+  /// Uploads an image, given as to [uploadMedia], as the reaction [reaction], for everyone. The
+  /// media host refuses it to who has written fewer than 1000 comments.
+  Future<void> addReaction(String reaction, String name, int length, Stream<List<int>> Function() open) =>
+      _sendFile('PUT', '/media/reactions/$reaction', name, length, open);
+
+  /// Deletes a reaction the user uploaded: it leaves the messages too.
+  Future<void> deleteReaction(String reaction) => delete('/media/reactions/$reaction');
 
   // ---- media (the media host, nerdzeu/nerdz-media: /v1/media) --------------------------------
 

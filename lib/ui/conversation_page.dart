@@ -16,6 +16,7 @@ import 'package:nerdz/widgets/media_drop.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:nerdz/widgets/mentions.dart';
 import 'package:nerdz/widgets/message_view.dart';
+import 'package:nerdz/widgets/reactions.dart';
 import 'package:nerdz/widgets/reply_field.dart';
 import 'package:nerdz/widgets/report_dialog.dart';
 import 'package:nerdz/widgets/selectable_message.dart';
@@ -115,10 +116,19 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
     }
   }
 
-  /// Adds the ones of [pms] that are not there yet. Returns whether there were any.
+  /// Adds the ones of [pms] that are not there yet, and takes what changed in the others: the votes,
+  /// the reactions. Returns whether there were new ones.
   bool _merge(List<Pm> pms) {
-    final known = _pms.map((p) => p.pmid).toSet();
-    final added = pms.where((p) => !known.contains(p.pmid)).toList();
+    final known = {for (final p in _pms) p.pmid: p};
+    final added = <Pm>[];
+    for (final p in pms) {
+      final old = known[p.pmid];
+      if (old == null) {
+        added.add(p);
+      } else {
+        _pms[_pms.indexOf(old)] = p;
+      }
+    }
     _pms
       ..addAll(added)
       ..sort((a, b) => b.pmid.compareTo(a.pmid));
@@ -183,11 +193,30 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
     }
   }
 
+  Future<void> _votePm(Pm pm, int v) async {
+    final old = pm.vote;
+    final next = old == v ? 0 : v;
+    void show(int vote) {
+      pm
+        ..rate += vote - pm.vote
+        ..vote = vote;
+      if (mounted) setState(() {});
+    }
+
+    show(next);
+    try {
+      await api.votePm(_other.id, pm.pmid, next);
+    } on Object catch (e) {
+      show(old);
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _deletePm(Pm pm) async {
     if (!await confirm(context, 'Delete this message?')) return;
     try {
       await api.deletePm(_other.id, pm.pmid);
-      if (mounted) setState(() => _pms.remove(pm));
+      if (mounted) setState(() => _pms.removeWhere((p) => p.pmid == pm.pmid));
       conversationChanges.value++;
     } on Object catch (e) {
       if (mounted) showError(context, e);
@@ -296,6 +325,11 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
               pm: pm,
               mine: mine,
               maxWidth: width,
+              target: ReactionTarget.pm(_other.id, pm),
+              onVote: (v) => unawaited(_votePm(pm, v)),
+              onReacted: () {
+                if (mounted) setState(() {});
+              },
               onLongPress: mine ? () => _deletePm(pm) : () => _otherPmActions(pm),
               onReport: mine ? null : () => reportContent(context, kind: 'pm', target: pm.pmid, what: 'this message'),
               onDelete: mine || pm.canDelete ? () => _deletePm(pm) : null,
@@ -376,6 +410,9 @@ class _Bubble extends StatelessWidget {
     required this.pm,
     required this.mine,
     required this.maxWidth,
+    required this.target,
+    required this.onVote,
+    required this.onReacted,
     required this.onLongPress,
     required this.onReport,
     required this.onDelete,
@@ -385,6 +422,9 @@ class _Bubble extends StatelessWidget {
   final double maxWidth;
   final Pm pm;
   final bool mine;
+  final ReactionTarget target;
+  final void Function(int) onVote;
+  final VoidCallback onReacted;
   final VoidCallback onLongPress;
 
   /// Null: it can't be done.
@@ -423,11 +463,9 @@ class _Bubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 MessageView(pm.message, selectable: true, selectionActions: actions),
+                ReactionBar(target: target, onChanged: onReacted),
                 const SizedBox(height: 2),
-                Text(
-                  '${shortTime(pm.time)}${mine && !pm.toRead ? ' · read' : ''}',
-                  style: TextStyle(fontSize: 11, color: context.nc.muted),
-                ),
+                _footer(context),
               ],
             ),
           ),
@@ -435,4 +473,39 @@ class _Bubble extends StatelessWidget {
       ),
     );
   }
+
+  /// The votes, the button to react and the time.
+  Widget _footer(BuildContext context) {
+    final nc = context.nc;
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _vote(context, Icons.arrow_upward, 'Upvote', 1, nc.good),
+        Text(
+          '${pm.rate}',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: pm.rate > 0 ? nc.good : (pm.rate < 0 ? nc.bad : nc.muted),
+          ),
+        ),
+        _vote(context, Icons.arrow_downward, 'Downvote', -1, nc.bad),
+        ReactionButton(target: target, onChanged: onReacted, size: 15),
+        const SizedBox(width: 6),
+        Text(
+          '${shortTime(pm.time)}${mine && !pm.toRead ? ' · read' : ''}',
+          style: TextStyle(fontSize: 11, color: nc.muted),
+        ),
+      ],
+    );
+  }
+
+  Widget _vote(BuildContext context, IconData icon, String tooltip, int value, Color color) => IconButton(
+    tooltip: tooltip,
+    visualDensity: VisualDensity.compact,
+    iconSize: 15,
+    icon: Icon(icon, color: pm.vote == value ? color : context.nc.muted),
+    onPressed: () => onVote(value),
+  );
 }
