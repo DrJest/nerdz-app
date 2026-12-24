@@ -1,0 +1,2 @@
+Your profile picture: change it or remove it, with the pencil on it in your profile, or from the profile settings. It is uploaded right on NERDZ; without one, the one of Gravatar stays.
+The profile pictures load faster, at the size they are shown.
