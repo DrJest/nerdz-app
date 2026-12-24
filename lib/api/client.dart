@@ -473,9 +473,26 @@ class NerdzApi {
 
   /// Uploads a file of [length] bytes, read by [open] (called again if the token must be renewed):
   /// an image is ready at once, a video is [MediaFile.processing] until converted ([mediaFile]).
-  Future<MediaFile> uploadMedia(String name, int length, Stream<List<int>> Function() open, {bool retry = true}) async {
+  Future<MediaFile> uploadMedia(String name, int length, Stream<List<int>> Function() open) async =>
+      MediaFile.fromJson(_obj(await _sendFile('POST', '/media', name, length, open)));
+
+  /// Makes an image, given as to [uploadMedia], the profile picture of the user: its central square.
+  Future<void> setAvatar(String name, int length, Stream<List<int>> Function() open) =>
+      _sendFile('PUT', '/media/avatar', name, length, open);
+
+  /// Removes the profile picture of the user: the default one is shown.
+  Future<void> removeAvatar() => delete('/media/avatar');
+
+  Future<dynamic> _sendFile(
+    String method,
+    String path,
+    String name,
+    int length,
+    Stream<List<int>> Function() open, {
+    bool retry = true,
+  }) async {
     final token = await accessToken();
-    final request = http.MultipartRequest('POST', _uri('/media'))
+    final request = http.MultipartRequest(method, _uri(path))
       ..headers['Authorization'] = 'Bearer $token'
       ..headers['Accept'] = 'application/json'
       ..files.add(http.MultipartFile('file', open(), length, filename: name));
@@ -483,8 +500,8 @@ class NerdzApi {
     final response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(minutes: 10)));
     if (response.statusCode == 401 && retry) {
       await _refresh();
-      return await uploadMedia(name, length, open, retry: false);
+      return await _sendFile(method, path, name, length, open, retry: false);
     }
-    return MediaFile.fromJson(_obj(_parse(response)));
+    return _parse(response);
   }
 }

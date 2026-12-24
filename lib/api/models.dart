@@ -55,9 +55,21 @@ class Info {
   /// The name shown for the board: the username of a user, the name of a project.
   String get handle => isProject ? name : username;
 
-  /// Avatar URL (gravatar for users), sized.
+  /// A profile picture on the media host: a square WebP of each of [_avatarSides].
+  static final _hosted = RegExp(r'/([0-9A-Za-z]{7}|avatar)\.256\.webp$');
+  static const _avatarSides = [64, 128, 256];
+
+  /// Whether the user removed their picture: it is the default one of the media host.
+  bool get hasDefaultAvatar => _hosted.firstMatch(image)?.group(1) == 'avatar';
+
+  /// Avatar URL, at least [size] pixels when there is one so large: on the media host, or on
+  /// gravatar for the users who never set one.
   String avatar([int size = 96]) {
     if (image.isEmpty) return '';
+    if (_hosted.hasMatch(image)) {
+      final side = _avatarSides.firstWhere((s) => s >= size, orElse: () => _avatarSides.last);
+      return image.replaceFirst(RegExp(r'256\.webp$'), '$side.webp');
+    }
     if (image.contains('gravatar.com')) {
       final sep = image.contains('?') ? '&' : '?';
       return '$image${sep}s=$size&d=identicon';

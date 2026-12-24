@@ -67,6 +67,18 @@ void main() {
     expect(u.queryParameters['d'], 'identicon');
   });
 
+  test('avatar on the media host, at the size that fits', () {
+    Info info(String image) => Info.fromJson({..._info(1, 'tester'), 'image': image});
+    final mine = info('https://i.nerdz.eu/aB3xK9q.256.webp');
+    expect(mine.avatar(56), 'https://i.nerdz.eu/aB3xK9q.64.webp');
+    expect(mine.avatar(80), 'https://i.nerdz.eu/aB3xK9q.128.webp');
+    expect(mine.avatar(500), 'https://i.nerdz.eu/aB3xK9q.256.webp');
+    expect(mine.hasDefaultAvatar, isFalse);
+    expect(info('https://i.nerdz.eu/avatar.256.webp').hasDefaultAvatar, isTrue);
+    // the photo of a project, a file of the media host as any other
+    expect(info('https://i.nerdz.eu/aB3xK9q.webp').avatar(), 'https://i.nerdz.eu/aB3xK9q.webp');
+  });
+
   group('live events', () {
     test('read events say what was read, and go to the right list', () {
       final pms = LiveEvent({'type': 'read', 'what': 'pm'});
