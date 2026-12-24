@@ -1,0 +1,3 @@
+Reactions: react to posts, comments and private messages with small animations. A long press shows who reacted; with 1000 comments you can upload your own images as reactions.
+Private messages can be voted too.
+On Linux the video files of other sites play in the app, when GStreamer has the codecs.
