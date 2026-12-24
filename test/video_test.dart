@@ -101,6 +101,31 @@ void main() {
     expect(player.calls.last, 'dispose');
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('a video file of another host plays in the app, from its preview and from a link', (tester) async {
+    const file = 'https://files.example.com/pcb4l9.mp4';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: const Scaffold(body: MessageView('[video]$file[/video]')),
+      ),
+    );
+    expect(find.text('pcb4l9.mp4 · files.example.com'), findsOneWidget);
+    await tester.tap(find.byType(VideoFile));
+    await settle(tester);
+    expect(find.byType(VideoPage), findsOneWidget);
+    expect(player.calls, containsAllInOrder(['create $file', 'play']));
+    await tester.pageBack();
+    await settle(tester);
+
+    player.calls.clear();
+    unawaited(openUrl(tester.element(find.byType(VideoFile)), file));
+    await settle(tester);
+    expect(find.byType(VideoPage), findsOneWidget);
+    expect(player.calls, contains('create $file'));
+    await tester.pageBack();
+    await settle(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('a video that cannot be played can be retried', (tester) async {
     player.fails = true;
     await pumpVideo(tester);

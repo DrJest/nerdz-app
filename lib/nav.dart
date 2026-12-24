@@ -102,10 +102,10 @@ bool _openInternal(BuildContext context, Uri uri) {
 const _openableSchemes = {'http', 'https', 'mailto'};
 
 /// The videos of the media host are WebM: only the Android player reads them (not the one of iOS,
-/// and Linux has none). Elsewhere they play in the browser.
+/// and Linux has none). Elsewhere the videos play in the browser.
 bool get _playsVideos => defaultTargetPlatform == TargetPlatform.android;
 
-/// Opens a link: what is on NERDZ in the app (a video of the media host too, unless [inBrowser]),
+/// Opens a link: what is on NERDZ in the app (a video file too, of any host, unless [inBrowser]),
 /// the rest in the browser.
 Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false}) async {
   var u = url.trim();
@@ -117,7 +117,7 @@ Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false})
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
     return;
   }
-  if (!inBrowser && _playsVideos && mediaVideoId(u) != null) {
+  if (!inBrowser && _playsVideos && isVideoFile(u)) {
     await push<void>(context, VideoPage(url: u));
     return;
   }

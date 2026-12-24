@@ -156,12 +156,12 @@ List<BBNode> _block(md.Node n) {
     case 'p':
       final inline = _inlines(children);
       // a link alone on its line to a video (YouTube, or of the media host): its player, as on
-      // the website
+      // the website; the video files of the other hosts too
       final link = inline.length == 1 ? inline.first : null;
       if (link is BBTag && link.name == 'url') {
         final url = link.arg ?? '';
         if (url == link.text &&
-            (youtubeId(url) != null || mediaVideoId(url) != null) &&
+            (youtubeId(url) != null || mediaVideoId(url) != null || isVideoFile(url)) &&
             RegExp('^https?://').hasMatch(url)) {
           return [
             BBTag('video', null, [BBText(url)]),

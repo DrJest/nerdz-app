@@ -404,6 +404,15 @@ String? mediaVideoId(String url) {
   return RegExp('^$base/([0-9A-Za-z]{7})\\.webm\$').firstMatch(url.trim())?[1];
 }
 
+final _videoFile = RegExp(r'\.(?:mp4|m4v|webm|mov)$', caseSensitive: false);
+
+/// Whether [url] is the address of a video file, on any host: the app can play it. Only https,
+/// as Android refuses the clear text.
+bool isVideoFile(String url) {
+  final uri = Uri.tryParse(url.trim());
+  return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty && _videoFile.hasMatch(uri.path);
+}
+
 /// The id of a YouTube video from one of its URLs.
 String? youtubeId(String url) {
   final u = url.trim();
