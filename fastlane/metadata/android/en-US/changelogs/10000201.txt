@@ -1,0 +1,4 @@
+A new layout with columns for tablets and computers, by mcilloni: posts, profiles and conversations open next to the home. On Linux the uploaded videos play in the app.
+The links to video files of other sites (mp4, webm, mov) play in the app on Android.
+Text can be selected in open posts, comments and messages.
+Fixed: the [video] tags added to an uploaded video, the oldest private messages that did not load, messages sent twice.
