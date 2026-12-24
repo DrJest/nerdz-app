@@ -5,7 +5,7 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/widgets/media_upload.dart';
 import 'package:video_player/video_player.dart';
 
-/// Plays a video of the media host, full screen: a tap pauses and resumes it. If it cannot be
+/// Plays a video file, of the media host or of another one, full screen: a tap pauses and resumes it. If it cannot be
 /// played, it can still be opened in the browser.
 class VideoPage extends StatefulWidget {
   const new({super.key, required this.url});

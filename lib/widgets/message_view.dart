@@ -306,7 +306,8 @@ class _Builder {
     }
   }
 
-  /// A video: of the media host, or of YouTube (its id, or one of its addresses); else a link.
+  /// A video: of the media host, of YouTube (its id, or one of its addresses), or a file of
+  /// another host; else a link.
   void video(String url, TextStyle style) {
     final media = mediaVideoId(url);
     final id = youtubeId(url);
@@ -314,6 +315,8 @@ class _Builder {
       block(MediaVideo(id: media, url: url));
     } else if (id != null) {
       block(_Video(id: id, url: url.startsWith('http') ? url : 'https://www.youtube.com/watch?v=$id'));
+    } else if (isVideoFile(url)) {
+      block(VideoFile(url: url));
     } else {
       link(url, style, () => openUrl(context, url));
     }
@@ -656,6 +659,43 @@ class MediaVideo extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 420),
         child: ClipRRect(borderRadius: BorderRadius.circular(8), child: poster),
+      ),
+    );
+  }
+}
+
+/// A video file of another host: it has no poster, so the play button over the name of the file
+/// and its host; [openUrl] plays it. Nothing is loaded from the host before that.
+class VideoFile extends StatelessWidget {
+  const new({super.key, required this.url});
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.parse(url);
+    return GestureDetector(
+      onTap: () => openUrl(context, url),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          color: Colors.black,
+          height: 200,
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.play_circle_fill, size: 64, color: Colors.white),
+              const SizedBox(height: 8),
+              Text(
+                '${uri.pathSegments.last} · ${uri.host}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

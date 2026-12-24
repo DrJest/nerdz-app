@@ -63,6 +63,22 @@ Future<(NerdzApi, List<_Request>)> _api(Object? Function(http.Request) data) asy
 }
 
 void main() {
+  test('the answers of the media host do not change the format of the messages', () async {
+    addTearDown(() => MessageFormat.markdown = false);
+    MessageFormat.markdown = true;
+    final (api, _) = await _api(
+      (r) => r.url.path.endsWith('/media')
+          ? <Object>[]
+          : {'id': 'h5VNsYU', 'type': 'video', 'status': 'ready', 'url': 'https://i.nerdz.eu/h5VNsYU.webm'},
+    );
+    // what an upload does: it waits for the conversion, then writes the link of the video
+    final video = await api.mediaFile('h5VNsYU');
+    expect(video.markup(markdown: MessageFormat.markdown), 'https://i.nerdz.eu/h5VNsYU.webm');
+    await api.myMedia();
+    await api.deleteMedia('h5VNsYU');
+    expect(MessageFormat.markdown, isTrue);
+  });
+
   test('an expired session without a refresh token logs out', () async {
     final api = NerdzApi(client: MockClient((r) async => http.Response('{}', 500)), store: _MemoryStore());
     var unauthorized = 0;

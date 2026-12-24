@@ -154,7 +154,12 @@ bool get playsVideos => switch (defaultTargetPlatform) {
   _ => false,
 };
 
-/// Opens a link: what is on NERDZ in the app (a video of the media host too, unless [inBrowser]),
+/// Whether the app plays the video at [url]. The files of the other hosts are mostly H.264, which
+/// the "good" plugins of GStreamer do not decode: only on Android, on Linux in the browser.
+bool _playsVideo(String url) =>
+    mediaVideoId(url) != null ? playsVideos : defaultTargetPlatform == TargetPlatform.android && isVideoFile(url);
+
+/// Opens a link: what is on NERDZ in the app (a video file too, of any host, unless [inBrowser]),
 /// the rest in the browser.
 Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false}) async {
   var u = url.trim();
@@ -166,7 +171,7 @@ Future<void> openUrl(BuildContext context, String url, {bool inBrowser = false})
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cannot open $url')));
     return;
   }
-  if (!inBrowser && playsVideos && mediaVideoId(u) != null) {
+  if (!inBrowser && _playsVideo(u)) {
     if (isWide(context)) {
       await showVideoWindow(context, u);
       return;

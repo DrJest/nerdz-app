@@ -125,6 +125,19 @@ void main() {
     expect(mediaVideoId('https://example.com/h5VNsYU.webm'), isNull);
   });
 
+  test('a video file of another host alone on its line is its player', () {
+    const url = 'https://files.example.com/pcb4l9.mp4';
+    expect(isVideoFile(url), isTrue);
+    expect(isVideoFile('https://example.com/a.WEBM?x=1'), isTrue);
+    expect(tagOf(parseMarkdown(url), 'video').text, url);
+    expect(() => tagOf(parseMarkdown('see $url'), 'video'), throwsStateError);
+    // pages, and what Android does not load
+    expect(isVideoFile('https://example.com/a.mp4/page'), isFalse);
+    expect(isVideoFile('https://example.com/?f=a.mp4'), isFalse);
+    expect(isVideoFile('https://www.mov'), isFalse);
+    expect(isVideoFile('http://example.com/a.mp4'), isFalse);
+  });
+
   test('the format of the server, from the headers of the API', () {
     MessageFormat.observe(200, {'x-nerdz-message-format': 'markdown'});
     expect(MessageFormat.markdown, isTrue);
