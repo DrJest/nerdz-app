@@ -357,6 +357,7 @@ class _ConversationPageState extends State<ConversationPage> with OnScreen, Draf
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               MentionSuggestions(controller: _text),
+              ReactionSuggestions(controller: _text),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [

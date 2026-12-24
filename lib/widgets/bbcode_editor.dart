@@ -203,6 +203,7 @@ class _BBCodeEditorState extends State<BBCodeEditor> {
               ),
             ),
           if (!_preview) MentionSuggestions(controller: c),
+          if (!_preview) ReactionSuggestions(controller: c),
         ],
       ),
     );

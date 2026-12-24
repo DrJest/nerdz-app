@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/bbcode/bbcode.dart';
+import 'package:nerdz/nav.dart' show PostFocus;
 import 'package:nerdz/state/push.dart';
 import 'package:nerdz/state/push_device.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,6 +26,11 @@ class LiveEvent {
   String get project => '${data['project'] ?? ''}';
   String get profile => '${data['profile'] ?? ''}';
   int get pid => int.tryParse('${data['pid'] ?? ''}') ?? 0;
+
+  /// The user's comment that got a reaction or the votes, 0 when it was the post or a message.
+  int get hcid => int.tryParse('${data['hcid'] ?? ''}') ?? 0;
+  bool get aboutVotes => type == 'user_votes' || type == 'project_votes';
+  bool get aboutReaction => type == 'user_reaction' || type == 'project_reaction' || type == 'pm_reaction';
   String get message => '${data['message'] ?? ''}';
 
   /// Something was read elsewhere (another device, the website): [what] is 'notification' or 'pm'.
@@ -66,6 +72,12 @@ class LiveEvent {
         return (project, 'You are now the owner of $project');
       case 'user_mention' || 'project_mention':
         return ('$username mentioned you', or('$username mentioned you'));
+      case 'user_reaction' || 'project_reaction' || 'pm_reaction':
+        final what = type == 'pm_reaction' ? 'message' : (hcid == 0 ? 'post' : 'comment');
+        return ('$username reacted to your $what', or('$username reacted to your $what'));
+      case 'user_votes' || 'project_votes':
+        final title = 'Your ${hcid == 0 ? 'post' : 'comment'} received ${data['votes']} votes';
+        return (title, or(title));
     }
     return ('NERDZ', 'You have a new notification');
   }
@@ -78,16 +90,24 @@ sealed class NotificationTarget {
   static NotificationTarget? fromData(Map<String, dynamic> d) {
     final e = LiveEvent(d);
     switch (e.type) {
-      case 'pm':
+      case 'pm' || 'pm_reaction':
         return ConversationTarget(e.username);
       case 'user_post':
         return PostTarget(BoardType.user, e.profile, e.pid);
       case 'project_post':
         return PostTarget(BoardType.project, e.project, e.pid);
       case 'user_comment' || 'user_mention':
-        return PostTarget(BoardType.user, e.profile, e.pid, at: e.time, username: e.username);
+        return PostTarget(BoardType.user, e.profile, e.pid, PostFocus(at: e.time, fromName: e.username));
       case 'project_comment' || 'project_mention':
-        return PostTarget(BoardType.project, e.project, e.pid, at: e.time, username: e.username);
+        return PostTarget(BoardType.project, e.project, e.pid, PostFocus(at: e.time, fromName: e.username));
+      case 'user_reaction' || 'user_votes' || 'project_reaction' || 'project_votes':
+        final project = e.type.startsWith('project');
+        return PostTarget(
+          project ? BoardType.project : BoardType.user,
+          project ? e.project : e.profile,
+          e.pid,
+          PostFocus(hcid: e.hcid == 0 ? null : e.hcid, votes: e.aboutVotes),
+        );
       case 'follower':
         return UserTarget(e.username);
       case 'project_follower' || 'project_member' || 'project_owner':
@@ -105,14 +125,13 @@ class ConversationTarget extends NotificationTarget {
 }
 
 class PostTarget extends NotificationTarget {
-  const new(this.type, this.board, this.pid, {this.at, this.username});
+  const new(this.type, this.board, this.pid, [this.focus]);
   final BoardType type;
   final String board;
   final int pid;
 
-  /// The time of the comment (or mention) the notification is about, and its author.
-  final DateTime? at;
-  final String? username;
+  /// What the notification is about, when it is not the post.
+  final PostFocus? focus;
 }
 
 class UserTarget extends NotificationTarget {
@@ -178,9 +197,9 @@ Future<void> _show(int id, String title, String body, Map<String, dynamic> paylo
 int pushNotificationId(Map<String, dynamic> data) {
   final e = LiveEvent(data);
   final tag = switch (e.pid) {
-    0 when e.type == 'pm' => 'pm:${e.username}',
+    0 when e.type == 'pm' || e.type == 'pm_reaction' => '${e.type}:${e.username}',
     0 => e.type,
-    _ => '${e.type}:${e.profile}${e.project}:${e.pid}',
+    _ => '${e.type}:${e.profile}${e.project}:${e.pid}${e.hcid == 0 ? '' : ':${e.hcid}'}',
   };
   // FNV-1a: the same id in every isolate and every run (String.hashCode is not)
   var hash = 0x811c9dc5;
@@ -558,7 +577,9 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
       _remember(event);
       if (!enabled) return;
       if (event.type == 'pm' && _foreground && openConversations.containsValue(event.username.toLowerCase())) return;
-      if (_foreground && openPosts.isNotEmpty && event.pid != 0) {
+      // the comments are shown live; a reaction or a vote is not
+      final live = !event.aboutReaction && !event.aboutVotes;
+      if (_foreground && live && openPosts.isNotEmpty && event.pid != 0) {
         final project = event.project.isNotEmpty;
         if (openPosts.containsValue(postKey(project, project ? event.project : event.profile, event.pid))) return;
       }
@@ -611,6 +632,8 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
         'username': n.fromName,
         if (n.boardType == BoardType.project) 'project': n.boardName else 'profile': n.boardName,
         if (n.pid != 0) 'pid': '${n.pid}',
+        if (n.hcid != 0) 'hcid': '${n.hcid}',
+        if (n.votes != 0) 'votes': '${n.votes}',
         // already plain text: escape it as a stored message, which describe() reads
         if (n.preview.isNotEmpty) 'message': htmlEscape.convert(n.preview),
       };

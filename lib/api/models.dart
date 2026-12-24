@@ -668,6 +668,8 @@ class NotificationItem {
     required this.read,
     required this.count,
     required this.others,
+    this.hcid = 0,
+    this.votes = 0,
     this.preview = '',
     this.previewFrom = '',
   });
@@ -684,6 +686,8 @@ class NotificationItem {
       boardName: _str(board['name']),
       pid: _int(j['pid']),
       hpid: _int(j['hpid']),
+      hcid: _int(j['hcid']),
+      votes: _int(j['votes']),
       time: _time(j['time']),
       read: _bool(j['read']),
       count: _int(j['count']),
@@ -701,6 +705,12 @@ class NotificationItem {
   final String boardName;
   final int pid;
   final int hpid;
+
+  /// The user's comment that got the reaction or the votes; 0 when it was the post, or a message.
+  final int hcid;
+
+  /// How many votes it has received.
+  final int votes;
   final DateTime time;
   bool read;
   final int count;

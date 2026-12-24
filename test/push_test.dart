@@ -21,8 +21,12 @@ void main() {
         pushNotificationId({'type': 'pm', 'username': 'ada'}),
         pushNotificationId({'type': 'pm', 'username': 'bob'}),
         pushNotificationId({'type': 'follower', 'username': 'ada'}),
+        pushNotificationId({'type': 'pm_reaction', 'username': 'ada'}),
+        pushNotificationId({'type': 'pm_reaction', 'username': 'bob'}),
+        pushNotificationId({'type': 'user_votes', 'profile': 'tester', 'pid': '5'}),
+        pushNotificationId({'type': 'user_votes', 'profile': 'tester', 'pid': '5', 'hcid': '1'}),
       };
-      expect(ids, hasLength(8));
+      expect(ids, hasLength(12));
     });
 
     test('the same in every run, above the ids of the other notifications', () {

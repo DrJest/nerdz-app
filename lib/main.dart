@@ -6,6 +6,7 @@ import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/linux_video.dart';
 import 'package:nerdz/state/notification_center.dart';
+import 'package:nerdz/state/reaction_set.dart';
 import 'package:nerdz/theme.dart';
 import 'package:nerdz/ui/login_page.dart';
 import 'package:nerdz/ui/shell.dart';
@@ -36,6 +37,7 @@ Future<void> main(List<String> args) async {
         Provider<NerdzApi>.value(value: api),
         ChangeNotifierProvider<AppState>.value(value: app),
         ChangeNotifierProvider<NotificationCenter>.value(value: center),
+        ChangeNotifierProvider<ReactionSet>(create: (_) => ReactionSet(api.reactionImages)),
       ],
       child: const NerdzApp(),
     ),
