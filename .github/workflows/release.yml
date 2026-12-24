@@ -7,17 +7,22 @@ name: Release
 # the tag ("Linux" in the README). The iOS app is built too, unsigned, to check that it still
 # builds.
 #
-# Run by hand (Actions > Release > Run workflow) with a tag, it runs again only the F-Droid job
-# of that tag: the code of the tag with the tools (tool/) of the branch it runs from, to publish
-# a release whose F-Droid job failed because of the tools.
+# Run by hand (Actions > Release > Run workflow) with a tag, it runs again only one job of that
+# tag, to publish a release whose job failed: F-Droid, with the code of the tag and the tools
+# (tool/) of the branch it runs from, or Linux, with the steps of the branch.
 on:
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag to publish again on F-Droid (vX.Y.Z)
+        description: Tag to publish again (vX.Y.Z)
         required: true
+      job:
+        description: What to publish again
+        type: choice
+        options: [fdroid, linux]
+        default: fdroid
 
 concurrency:
   group: release
@@ -106,6 +111,7 @@ jobs:
 
   fdroid:
     name: F-Droid repository (fdroid.nerdz.eu)
+    if: github.event_name == 'push' || inputs.job == 'fdroid'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -181,22 +187,28 @@ jobs:
   linux:
     name: Linux (GitHub release)
     # the oldest supported runner: the app then runs on the distributions with its glibc or newer
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.job == 'linux'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Version of pubspec.yaml
-        run: tool/version.sh --check "${GITHUB_REF_NAME#v}"
+        run: tool/version.sh --check "${TAG#v}"
 
+      # libunwind-dev, that GStreamer needs, by name: apt then removes the libunwind-14-dev of the
+      # runner, which conflicts with it, instead of giving up
       - name: Build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config \
             libgtk-3-dev libsecret-1-dev libwebkit2gtk-4.1-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libunwind-dev
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -209,7 +221,7 @@ jobs:
       - name: GitHub release with the package
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tool/github-release.sh "$GITHUB_REF_NAME" build/linux/nerdz-*-linux-x64.tar.gz
+        run: tool/github-release.sh "$TAG" build/linux/nerdz-*-linux-x64.tar.gz
 
   ios:
     name: iOS build (no signing)
