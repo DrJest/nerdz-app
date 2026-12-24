@@ -103,8 +103,8 @@ class ReactionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (target.message.reactions.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Wrap(spacing: 6, runSpacing: 6, children: [for (final r in target.message.reactions) _chip(context, r)]),
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(spacing: 5, runSpacing: 5, children: [for (final r in target.message.reactions) _chip(context, r)]),
     );
   }
 
@@ -126,19 +126,19 @@ class ReactionBar extends StatelessWidget {
           onTap: () => unawaited(react(context, target, r.image, add: !r.reacted, changed: onChanged)),
           onLongPress: () => unawaited(showReactions(context, target)),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 60),
-                  child: ReactionPicture(r.image, size: 20),
+                  constraints: const BoxConstraints(maxWidth: 40),
+                  child: ReactionPicture(r.image, size: 16),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 Text(
                   '${r.count}',
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w600,
                     color: r.reacted ? scheme.primary : nc.muted,
                   ),
@@ -259,7 +259,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
     final sure = await confirm(
       context,
       'Delete :${image.name}:?',
-      body: 'It will also leave the posts and comments where it was used.',
+      body: 'It will also leave the messages where it was used.',
     );
     if (!sure || !mounted) return;
     try {
@@ -316,7 +316,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
               ? const EmptyState(icon: Icons.search_off, message: 'No reaction with this name')
               : GridView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 60),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 48),
                   itemCount: found.length,
                   itemBuilder: (context, i) => _item(context, found[i]),
                 ),
@@ -331,7 +331,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
           icon: _uploading
               ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.add_photo_alternate_outlined),
-          label: const Text('Upload your own GIF'),
+          label: const Text('Upload your own image'),
         ),
       ],
     );
@@ -350,7 +350,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
             onTap: () => Navigator.of(context).pop(image),
             child: Padding(
               padding: const EdgeInsets.all(8),
-              child: Center(child: ReactionPicture(image, size: 36, animated: false)),
+              child: Center(child: ReactionPicture(image, size: 26, animated: false)),
             ),
           ),
         ),
@@ -363,7 +363,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
               onTap: () => unawaited(_delete(image)),
               child: Padding(
                 padding: const EdgeInsets.all(2),
-                child: Icon(Icons.cancel, size: 18, color: context.nc.bad, semanticLabel: 'Delete ${image.name}'),
+                child: Icon(Icons.cancel, size: 14, color: context.nc.bad, semanticLabel: 'Delete ${image.name}'),
               ),
             ),
           ),
@@ -447,7 +447,7 @@ Future<void> showReactions(BuildContext context, ReactionTarget target) {
                   trailing: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 80),
                     child: switch (images[r.name]) {
-                      final image? => ReactionPicture(image, size: 28),
+                      final image? => ReactionPicture(image, size: 22),
                       null => Text(':${r.name}:'),
                     },
                   ),
