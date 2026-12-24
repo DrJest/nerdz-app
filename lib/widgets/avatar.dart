@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:nerdz/api/models.dart';
 
-/// Round avatar of a user (gravatar) or a project (photo, or its initial).
+/// Round avatar of a user or a project (photo, or its initial).
 class Avatar extends StatelessWidget {
   const new({super.key, this.info, this.url, this.label = '', this.size = 40, this.onTap});
 
