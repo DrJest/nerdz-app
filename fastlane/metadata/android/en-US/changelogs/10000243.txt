@@ -1,0 +1,2 @@
+Logging out now also ends the session on the server.
+Names with quotes and symbols are shown as they are written.
