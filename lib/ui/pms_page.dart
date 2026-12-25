@@ -192,6 +192,7 @@ class _UserSearch extends SearchDelegate<Info?> {
     return FutureBuilder<List<UserProfile>>(
       future: api.searchUsers(query.trim()),
       builder: (context, snap) {
+        if (snap.hasError) return EmptyState(icon: Icons.error_outline, message: '${snap.error}');
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final users = snap.data!;
         if (users.isEmpty) return const EmptyState(icon: Icons.person_search, message: 'No users found');

@@ -1,0 +1,2 @@
+Security: the connection of the live notifications no longer has the login token in its address.
+The search of a user to write to shows an error instead of loading forever.
