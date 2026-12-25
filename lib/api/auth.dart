@@ -198,6 +198,8 @@ class OAuth {
       Uri.parse('${Config.apiBase}/oauth2/token'),
       body: {...body, 'client_id': Config.clientId, 'client_secret': Config.clientSecret},
     );
+    // the server is restarting or has a problem: the tokens may be valid, this is not a logout
+    if (response.statusCode >= 500) throw http.ClientException('Error ${response.statusCode} of the server');
     Map<String, dynamic> json;
     try {
       json = jsonDecode(response.body) as Map<String, dynamic>;

@@ -88,6 +88,20 @@ void main() {
     expect((api.loggedIn, unauthorized), (false, 1));
   });
 
+  test('only a refused refresh logs out, not an error of the server', () async {
+    var status = 502;
+    final api = NerdzApi(
+      client: MockClient((r) async => http.Response('{"error": "invalid_grant"}', status)),
+      store: _MemoryStore(),
+    );
+    await api.setTokens(Tokens('token', 'refresh', DateTime.now().subtract(const Duration(minutes: 1))));
+    await expectLater(api.accessToken(), throwsA(isA<http.ClientException>()));
+    expect(api.loggedIn, isTrue);
+    status = 400;
+    await expectLater(api.accessToken(), throwsA(isA<UnauthorizedException>()));
+    expect(api.loggedIn, isFalse);
+  });
+
   group('models', () {
     test('votes name the voter from (posts) or user (comments)', () {
       final post = Vote.fromJson({'from': _info(3, 'mitchell'), 'vote': 1});
