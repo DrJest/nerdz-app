@@ -221,6 +221,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     children: [
                       Text(u.info.username, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                       if (u.fullName.isNotEmpty) Text(u.fullName, style: TextStyle(color: nc.muted)),
+                      if (u.online) OnlineDevices(u.devices),
                       const SizedBox(height: 6),
                       if (rel != null)
                         Wrap(
@@ -362,6 +363,35 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "Online", and what the user is online with, when it is known.
+class OnlineDevices extends StatelessWidget {
+  const new(this.devices, {super.key});
+  final List<String> devices;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.nc.muted;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Online', style: TextStyle(color: color)),
+        for (final (device, icon, label) in const [
+          ('desktop', Icons.computer, 'On a computer'),
+          ('mobile', Icons.smartphone, 'On a phone or a tablet'),
+        ])
+          if (devices.contains(device))
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Tooltip(
+                message: label,
+                child: Icon(icon, size: 16, color: color, semanticLabel: label),
+              ),
+            ),
+      ],
     );
   }
 }

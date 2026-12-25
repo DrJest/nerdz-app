@@ -24,7 +24,7 @@ The app covers everything the Minimal template (`tpl/1`) of the website offers, 
   - Vote, react, quote, edit, delete, load older comments.
   - Who voted, the history of the edits; mute someone's comments on a post.
 - **Profiles**
-  - Biography, quotes, interests, contacts, birthday, online status.
+  - Biography, quotes, interests, contacts, birthday, online status and device.
   - Follow, private message, whitelist, blacklist.
   - Followers, following and friends lists.
 - **Projects**
