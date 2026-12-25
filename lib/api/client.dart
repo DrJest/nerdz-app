@@ -65,7 +65,12 @@ class NerdzApi {
     return tokens;
   }
 
-  Future<void> logout() => setTokens(null);
+  /// Forgets the tokens, and revokes them on the server: without a connection, only here.
+  Future<void> logout() async {
+    final t = _tokens;
+    await setTokens(null);
+    if (t != null) await _oauth.revoke(t);
+  }
 
   /// A valid access token, refreshed if expired.
   Future<String> accessToken() async {

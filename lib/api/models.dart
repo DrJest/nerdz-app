@@ -37,8 +37,8 @@ class Info {
 
   factory fromJson(Map<String, dynamic> j) => Info(
     id: _int(j['id']),
-    name: _str(j['name']),
-    username: _str(j['username']),
+    name: _text(j['name']),
+    username: _text(j['username']),
     website: _str(j['website']),
     image: _str(j['image']),
     closed: _bool(j['closed']),
@@ -691,10 +691,10 @@ class NotificationItem {
     return NotificationItem(
       type: _str(j['type']),
       fromId: from == null ? null : _int(from['id']),
-      fromName: from == null ? '' : _str(from['username']),
+      fromName: from == null ? '' : _text(from['username']),
       boardType: boardTypeOf(board['type']),
       boardId: _int(board['id']),
-      boardName: _str(board['name']),
+      boardName: _text(board['name']),
       pid: _int(j['pid']),
       hpid: _int(j['hpid']),
       hcid: _int(j['hcid']),
@@ -702,9 +702,9 @@ class NotificationItem {
       time: _time(j['time']),
       read: _bool(j['read']),
       count: _int(j['count']),
-      others: ((j['others'] as List?) ?? []).map(_str).toList(),
+      others: ((j['others'] as List?) ?? []).map(_text).toList(),
       preview: _str(j['preview']),
-      previewFrom: _str(j['previewFrom']),
+      previewFrom: _text(j['previewFrom']),
     );
   }
 

@@ -22,7 +22,10 @@ class LiveEvent {
   final Map<String, dynamic> data;
 
   String get type => '${data['type'] ?? ''}';
-  String get username => '${data['username'] ?? ''}';
+
+  /// Sent escaped, like every name; [tagName] is the one in the tags of the notifications (nerdz-api, push.go).
+  String get username => unescapeHtml(tagName);
+  String get tagName => '${data['username'] ?? ''}';
   String get project => '${data['project'] ?? ''}';
   String get profile => '${data['profile'] ?? ''}';
   int get pid => int.tryParse('${data['pid'] ?? ''}') ?? 0;
@@ -197,7 +200,7 @@ Future<void> _show(int id, String title, String body, Map<String, dynamic> paylo
 int pushNotificationId(Map<String, dynamic> data) {
   final e = LiveEvent(data);
   final tag = switch (e.pid) {
-    0 when e.type == 'pm' || e.type == 'pm_reaction' => '${e.type}:${e.username}',
+    0 when e.type == 'pm' || e.type == 'pm_reaction' => '${e.type}:${e.tagName}',
     0 => e.type,
     _ => '${e.type}:${e.profile}${e.project}:${e.pid}${e.hcid == 0 ? '' : ':${e.hcid}'}',
   };

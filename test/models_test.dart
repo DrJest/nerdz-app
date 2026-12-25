@@ -80,6 +80,9 @@ void main() {
   });
 
   test('avatar size and identicon fallback', () {
+    // the names are sent escaped
+    final quoted = Info.fromJson({..._info(1, 'tester'), 'username': 'O&#039;Brien', 'name': 'A &amp; B'});
+    expect((quoted.username, quoted.name), ("O'Brien", 'A & B'));
     final i = Info.fromJson(_info(1, 'tester'));
     final u = Uri.parse(i.avatar(64));
     expect(u.queryParameters['s'], '64');
