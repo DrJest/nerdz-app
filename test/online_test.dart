@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
 import 'package:nerdz/state/notification_center.dart';
 import 'package:nerdz/theme.dart';
@@ -20,6 +21,11 @@ void main() {
       'nerdz.desktop',
     ]);
     expect(NotificationCenter.streamProtocols(online: false, mobile: true), ['nerdz', 'nerdz.read']);
+  });
+
+  test('the address of the stream has no token: the logs of the servers keep the addresses', () {
+    expect(NerdzApi().streamUri().path, endsWith('/stream/me/notifications'));
+    expect(NerdzApi().streamUri().hasQuery, isFalse);
   });
 
   test('the app is on screen when resumed or inactive', () {

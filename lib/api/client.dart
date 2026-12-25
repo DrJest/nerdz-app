@@ -435,15 +435,11 @@ class NerdzApi {
 
   Future<void> unregisterDevice(String token) => delete('/me/devices/${Uri.encodeComponent(token)}');
 
-  /// The websocket URL of the notifications of the current user.
-  Future<Uri> streamUri() async {
-    final token = await accessToken();
+  /// The websocket URL of the notifications of the current user. The access token is not in it, or
+  /// the logs of the server would have it: it goes among the protocols.
+  Uri streamUri() {
     final base = Uri.parse(Config.apiBase);
-    return base.replace(
-      scheme: base.scheme == 'https' ? 'wss' : 'ws',
-      path: '${base.path}/stream/me/notifications',
-      queryParameters: {'access_token': token},
-    );
+    return base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '${base.path}/stream/me/notifications');
   }
 
   // ---- search -----------------------------------------------------------------------------

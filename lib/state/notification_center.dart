@@ -506,11 +506,14 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     _connecting = true;
     _reconnect?.cancel();
     try {
-      final uri = await api.streamUri();
+      final token = await api.accessToken();
       final online = _visible;
       final ws = WebSocketChannel.connect(
-        uri,
-        protocols: streamProtocols(online: online, mobile: _mobile),
+        api.streamUri(),
+        protocols: [
+          ...streamProtocols(online: online, mobile: _mobile),
+          'access_token.$token',
+        ],
       );
       await ws.ready;
       if (!_running) {
