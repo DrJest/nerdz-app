@@ -74,7 +74,7 @@ To enable push:
 1. Create a Firebase project with the Android app `eu.nerdz.app` and the iOS app `eu.nerdz.app`.
 2. Build with `--dart-define=FCM_API_KEY=… FCM_APP_ID=… FCM_SENDER_ID=… FCM_PROJECT_ID=…`.
 3. Give the API the service account JSON.
-4. iOS also needs an APNs key uploaded to Firebase and the Push Notifications capability.
+4. iOS also needs an APNs key uploaded to Firebase, and the `FCM_API_KEY` and `FCM_APP_ID` of the iOS app. The App Store build has the Push Notifications capability (`ios/Runner/Release.entitlements`).
 
 ## Development
 
@@ -178,6 +178,16 @@ Upload the bundle in the Play Console, together with `build/app/outputs/mapping/
 | `PLAY_TRACK` | variable | optional: the tracks of the upload, comma-separated without spaces (the upload action does not trim them), e.g. `internal,alpha`: `alpha` (default: Play's closed testing track), `internal`, the name of a closed track you created, `beta` (open testing) or `production` |
 
 The Play API cannot create an app's first release: upload the first bundle by hand. Until the app is published, uploads must stay drafts (the default); then set `PLAY_RELEASE_STATUS` to `completed` so they go out to the testers at once. Releases go to the tracks in `PLAY_TRACK`, by default straight to the closed testers; from there they are promoted, by hand in the Play Console, to production.
+
+### Building for the App Store
+
+On a Mac with Xcode, `tool/ios-release.sh --profile nerdz.mobileprovision` builds the signed `.ipa` in `build/ios/ipa/`, to upload to App Store Connect. It needs:
+
+- `release.json`, as for Android, with the iOS values of Firebase if there are any;
+- an Apple Distribution certificate in the keychain;
+- a provisioning profile of type App Store Connect for `eu.nerdz.app`, with that certificate and the Push Notifications capability. The team is read from the profile.
+
+App Store Connect refuses a build number it has already seen, so each upload needs a new version.
 
 ### F-Droid
 
