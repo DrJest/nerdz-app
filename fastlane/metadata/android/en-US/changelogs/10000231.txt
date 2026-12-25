@@ -1,0 +1,3 @@
+Write :name: in a message to show a reaction in the text.
+Notifications when someone reacts to your posts, comments and messages, and every 5 votes you receive.
+Profiles show whether a user is online on a computer, or on a phone or tablet.
