@@ -45,7 +45,7 @@ class _ProjectFormPageState extends State<ProjectFormPage> with DraftHolder {
     super.initState();
     final p = widget.project;
     final d = p?.details;
-    _name = TextEditingController(text: p == null ? '' : unescapeHtml(p.info.name));
+    _name = TextEditingController(text: p == null ? '' : p.info.name);
     _description = DraftController(text: editableText(d?.description ?? ''));
     _goal = TextEditingController(text: editableText(d?.goal ?? ''));
     _website = TextEditingController(text: unescapeHtml(d?.website ?? ''));

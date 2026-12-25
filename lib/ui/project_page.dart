@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nerdz/api/client.dart';
 import 'package:nerdz/api/models.dart';
-import 'package:nerdz/bbcode/bbcode.dart';
 import 'package:nerdz/nav.dart';
 import 'package:nerdz/state/app_state.dart';
 import 'package:nerdz/state/deck.dart';
@@ -77,7 +76,7 @@ class _ProjectPageState extends State<ProjectPage> {
         await _load();
       case 'leave':
         final me = context.read<AppState>().myId;
-        if (!await confirm(context, 'Leave ${unescapeHtml(p.info.name)}?', action: 'Leave')) return;
+        if (!await confirm(context, 'Leave ${p.info.name}?', action: 'Leave')) return;
         try {
           await api.setMember(p.info.id, me, false);
           await _load();
@@ -86,7 +85,7 @@ class _ProjectPageState extends State<ProjectPage> {
           if (mounted) showError(context, e);
         }
       case 'delete':
-        if (!await confirmProjectDeletion(context, unescapeHtml(p.info.name))) return;
+        if (!await confirmProjectDeletion(context, p.info.name)) return;
         try {
           await api.deleteProject(p.info.id);
           if (!mounted) return;

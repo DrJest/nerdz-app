@@ -180,6 +180,19 @@ class OAuth {
 
   Future<Tokens> refresh(String refreshToken) => _token({'grant_type': 'refresh_token', 'refresh_token': refreshToken});
 
+  /// Ends the tokens on the server (RFC 7009): one of the two ends both. Best effort: the user is
+  /// logged out here anyway.
+  Future<void> revoke(Tokens tokens) async {
+    try {
+      await _http
+          .post(
+            Uri.parse('${Config.apiBase}/oauth2/revoke'),
+            body: {'token': tokens.refreshToken.isEmpty ? tokens.accessToken : tokens.refreshToken},
+          )
+          .timeout(const Duration(seconds: 5));
+    } on Object catch (_) {}
+  }
+
   Future<Tokens> _token(Map<String, String> body) async {
     final response = await _http.post(
       Uri.parse('${Config.apiBase}/oauth2/token'),

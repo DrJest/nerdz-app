@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:nerdz/api/auth.dart';
 import 'package:nerdz/config.dart';
 
@@ -30,6 +32,26 @@ void main() {
       'state': 'st',
       'code_challenge': 'ch',
       'code_challenge_method': 'S256',
+    });
+  });
+
+  group('logout', () {
+    test('revokes the refresh token, or the access token without one', () async {
+      final sent = <String>[];
+      final oauth = OAuth(
+        MockClient((r) async {
+          expect(r.url.path, endsWith('/v1/oauth2/revoke'));
+          sent.add(r.bodyFields['token']!);
+          return http.Response('', 200);
+        }),
+      );
+      await oauth.revoke(Tokens('access', 'refresh', DateTime(2030)));
+      await oauth.revoke(Tokens('access', '', DateTime(2030)));
+      expect(sent, ['refresh', 'access']);
+    });
+
+    test('without a connection it does not fail', () async {
+      await OAuth(MockClient((_) => throw http.ClientException('offline'))).revoke(Tokens('a', 'r', DateTime(2030)));
     });
   });
 
