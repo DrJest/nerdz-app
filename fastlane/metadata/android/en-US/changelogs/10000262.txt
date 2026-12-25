@@ -1,0 +1,1 @@
+- An error of the server, for example while it restarts, no longer logs you out.
