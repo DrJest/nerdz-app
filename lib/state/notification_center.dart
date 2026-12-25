@@ -505,7 +505,10 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final uri = await api.streamUri();
       final online = _visible;
-      final ws = WebSocketChannel.connect(uri, protocols: streamProtocols(online: online));
+      final ws = WebSocketChannel.connect(
+        uri,
+        protocols: streamProtocols(online: online, mobile: _mobile),
+      );
       await ws.ready;
       if (!_running) {
         await ws.sink.close();
@@ -529,9 +532,14 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// The subprotocols of the stream: nerdz.read, the events of what is read elsewhere; with
-  /// [online], nerdz.online: the API keeps the user online while connected, as the website does.
+  /// [online], nerdz.online: the API keeps the user online while connected, as the website does,
+  /// on this device: nerdz.mobile (Android and iOS, tablets too) or nerdz.desktop.
   @visibleForTesting
-  static List<String> streamProtocols({required bool online}) => ['nerdz', 'nerdz.read', if (online) 'nerdz.online'];
+  static List<String> streamProtocols({required bool online, required bool mobile}) => [
+    'nerdz',
+    'nerdz.read',
+    if (online) ...['nerdz.online', if (mobile) 'nerdz.mobile' else 'nerdz.desktop'],
+  ];
 
   /// Whether the app counts as on screen, for the online status.
   @visibleForTesting

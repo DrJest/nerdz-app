@@ -135,6 +135,7 @@ class UserProfile {
     required this.quotes,
     required this.interests,
     required this.timezone,
+    this.devices = const [],
     this.relation,
   });
 
@@ -151,6 +152,7 @@ class UserProfile {
       fullName: '${_text(personal['name'])} ${_text(personal['surname'])}'.trim(),
       birthday: birthday != null && birthday.year > 1900 ? birthday : null,
       online: _bool(personal['online']),
+      devices: ((personal['devices'] as List?) ?? []).map((d) => '$d').toList(),
       biography: _str(personal['biography']),
       quotes: ((personal['quotes'] as List?) ?? []).map(_text).where((q) => q.trim().isNotEmpty).toList(),
       interests: ((personal['interests'] as List?) ?? []).map(_text).toList(),
@@ -166,6 +168,10 @@ class UserProfile {
   final String fullName;
   final DateTime? birthday;
   final bool online;
+
+  /// What the user is online with: 'mobile' (a phone or a tablet), 'desktop', both, or none when
+  /// it is not known.
+  final List<String> devices;
   final String biography;
   final List<String> quotes;
   final List<String> interests;
